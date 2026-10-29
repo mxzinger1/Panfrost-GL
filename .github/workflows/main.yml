@@ -12,12 +12,13 @@ jobs:
       image: debian:bookworm
 
     steps:
-      - name: Install Base Build Tools & Dependencies
+      - name: Enable Multiarch & Install Dependencies
         run: |
+          dpkg --add-architecture arm64
           apt-get update && apt-get install -y \
             git python3 python3-pip python3-setuptools python3-mako python3-yaml \
             pkg-config ninja-build bison flex gettext build-essential \
-            crossbuild-essential-arm64 libexpat1-dev libdrm-dev zip
+            crossbuild-essential-arm64 libdrm-dev:arm64 libexpat1-dev:arm64 zip
 
       - name: Install Modern Meson via Pip (Container-safe override)
         run: |
@@ -35,7 +36,7 @@ jobs:
           cpp = ['aarch64-linux-gnu-g++']
           ar = ['aarch64-linux-gnu-ar']
           strip = ['aarch64-linux-gnu-strip']
-          pkg-config = 'aarch64-linux-gnu-pkg-config'
+          pkgconfig = 'aarch64-linux-gnu-pkg-config'
 
           [host_machine]
           system = 'linux'
