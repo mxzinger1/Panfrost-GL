@@ -19,9 +19,9 @@ jobs:
             pkg-config ninja-build bison flex gettext build-essential \
             crossbuild-essential-arm64 libexpat1-dev libdrm-dev zip
 
-      - name: Install Modern Meson via Pip
+      - name: Install Modern Meson via Pip (Container-safe override)
         run: |
-          pip3 install --no-cache-dir --upgrade meson
+          pip3 install --no-cache-dir --upgrade meson --break-system-packages
 
       - name: Clone Mesa 24.3 Branch from GitLab
         run: |
