@@ -12,15 +12,13 @@ jobs:
       image: debian:bookworm
 
     steps:
-      - name: Enable Multiarch & Install Dependencies
+      - name: Install System Build Dependencies
         run: |
-          dpkg --add-architecture arm64
           apt-get update && apt-get install -y \
             git curl unzip python3 python3-pip python3-setuptools python3-mako python3-yaml \
-            pkg-config ninja-build bison flex gettext build-essential \
-            crossbuild-essential-arm64 libdrm-dev:arm64 libexpat1-dev:arm64 zip
+            pkg-config ninja-build bison flex gettext build-essential zip
 
-      - name: Install Modern Meson via Pip (Container-safe override)
+      - name: Install Modern Meson via Pip
         run: |
           pip3 install --no-cache-dir --upgrade meson --break-system-packages
 
@@ -34,15 +32,23 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
           
-      - name: Setup Android NDK Cross-Compilation File
+      - name: Setup Android NDK Cross-Compilation File with Dummy pc files for Android Stubs
         run: |
+          # Create a local pkgconfig directory for Android stubs that Mesa expects
+          mkdir -p /opt/ndk-pkgconfig
+          for lib in cutils hardware sync nativewindow log; do
+            echo "Name: $lib" > /opt/ndk-pkgconfig/$lib.pc
+            echo "Version: 28" >> /opt/ndk-pkgconfig/$lib.pc
+            echo "Description: Android $lib stub" >> /opt/ndk-pkgconfig/$lib.pc
+          done
+
           cat << 'EOF' > mesa-src/android-ndk.txt
           [binaries]
           c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
           cpp = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++'
           ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
-          pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig', '/usr/bin/pkg-config']
+          pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig:/usr/lib/aarch64-linux-gnu/pkgconfig', '/usr/bin/pkg-config']
 
           [host_machine]
           system = 'linux'
@@ -66,6 +72,7 @@ jobs:
             -Degl=enabled \
             -Dllvm=disabled \
             -Dshared-glapi=enabled \
+            -Dandroid-stub=true \
             -Dbuildtype=release \
             -Db_ndebug=true
 
