@@ -27,7 +27,7 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
           
-      - name: Setup Cross-Compilation File
+      - name: Setup Cross-Compilation File (Fixed pkg-config mapping)
         run: |
           cat << 'EOF' > mesa-src/android-aarch64.txt
           [binaries]
@@ -35,7 +35,7 @@ jobs:
           cpp = ['aarch64-linux-gnu-g++']
           ar = ['aarch64-linux-gnu-ar']
           strip = ['aarch64-linux-gnu-strip']
-          pkgconfig = ['aarch64-linux-gnu-pkg-config']
+          pkgconfig = 'aarch64-linux-gnu-pkg-config'
 
           [host_machine]
           system = 'linux'
@@ -44,12 +44,12 @@ jobs:
           endian = 'little'
           EOF
 
-      - name: Configure Mesa (Panfrost GL Only)
+      - name: Configure Mesa (Bypassing Android System Stubs)
         run: |
           cd mesa-src
           meson setup build \
             --cross-file android-aarch64.txt \
-            -Dplatforms=android \
+            -Dplatforms=surfaceless,drm \
             -Dgallium-drivers=panfrost \
             -Dvulkan-drivers= \
             -Dgles1=disabled \
