@@ -12,13 +12,12 @@ jobs:
       image: debian:bookworm
 
     steps:
-      - name: Enable Multiarch & Install Dependencies
+      - name: Install System Dependencies
         run: |
-          dpkg --add-architecture arm64
           apt-get update && apt-get install -y \
             git curl unzip python3 python3-pip python3-setuptools python3-mako python3-yaml \
             pkg-config ninja-build bison flex gettext build-essential \
-            crossbuild-essential-arm64 libdrm-dev:arm64 libexpat1-dev:arm64 zip
+            libdrm-dev libexpat1-dev zip
 
       - name: Install Modern Meson via Pip (Container-safe override)
         run: |
@@ -34,23 +33,22 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
 
-      - name: Fetch Official AOSP Headers (Lightweight)
+      - name: Prepare Isolated Libdrm Headers and Official AOSP Headers
         run: |
+          # Isolate libdrm headers to prevent glibc header pollution
+          mkdir -p /opt/libdrm-include/libdrm
+          cp -r /usr/include/libdrm/* /opt/libdrm-include/libdrm/
+
+          # Fetch lightweight official AOSP headers for Android stubs
           mkdir -p /opt/aosp-include
-          
-          # System Core headers (cutils, log, etc.)
           git clone --depth 1 https://android.googlesource.com/platform/system/core /tmp/aosp-core
           cp -r /tmp/aosp-core/include/* /opt/aosp-include/
-          
-          # Frameworks Native headers (ui, nativewindow, etc.)
           git clone --depth 1 https://android.googlesource.com/platform/frameworks/native /tmp/aosp-native
           cp -r /tmp/aosp-native/include/* /opt/aosp-include/
-          
-          # Hardware headers (hardware/gralloc.h, etc.)
           git clone --depth 1 https://android.googlesource.com/platform/hardware/libhardware /tmp/aosp-hardware
           cp -r /tmp/aosp-hardware/include/* /opt/aosp-include/
 
-      - name: Setup Android NDK Cross-Compilation File (Cleaned Include Order)
+      - name: Setup Android NDK Cross-Compilation File (Cleaned Include Path)
         run: |
           # Create local pkgconfig directory
           mkdir -p /opt/ndk-pkgconfig
@@ -62,18 +60,16 @@ jobs:
             echo "Description: Android $lib stub" >> /opt/ndk-pkgconfig/$lib.pc
           done
 
-          # Create libdrm.pc pointing to multiarch libdrm-dev:arm64 headers
+          # Create clean libdrm.pc pointing to isolated headers
           cat << 'EOF' > /opt/ndk-pkgconfig/libdrm.pc
-          prefix=/usr/aarch64-linux-gnu
-          exec_prefix=${prefix}
-          libdir=${prefix}/lib
-          includedir=${prefix}/include
+          prefix=/opt/libdrm-include
+          includedir=${prefix}
 
           Name: libdrm
           Description: Userspace interface to kernel DRM services
           Version: 2.4.120
-          Cflags: -I${includedir} -I${includedir}/libdrm
-          Libs: -L${libdir} -ldrm
+          Cflags: -I${includedir}
+          Libs: -L/opt/ndk-pkgconfig -ldrm
           EOF
 
           cat << 'EOF' > mesa-src/android-ndk.txt
@@ -87,8 +83,8 @@ jobs:
           pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
 
           [properties]
-          c_args = ['-I/opt/aosp-include']
-          cpp_args = ['-I/opt/aosp-include']
+          c_args = ['-I/opt/libdrm-include', '-I/opt/aosp-include']
+          cpp_args = ['-I/opt/libdrm-include', '-I/opt/aosp-include']
 
           [host_machine]
           system = 'linux'
