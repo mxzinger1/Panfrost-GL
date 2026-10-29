@@ -15,7 +15,7 @@ jobs:
       - name: Install Base Build Tools & Dependencies
         run: |
           apt-get update && apt-get install -y \
-            git python3 python3-pip python3-setuptools python3-mako \
+            git python3 python3-pip python3-setuptools python3-mako python3-yaml \
             pkg-config ninja-build bison flex gettext build-essential \
             crossbuild-essential-arm64 libexpat1-dev libdrm-dev zip
 
@@ -35,7 +35,7 @@ jobs:
           cpp = ['aarch64-linux-gnu-g++']
           ar = ['aarch64-linux-gnu-ar']
           strip = ['aarch64-linux-gnu-strip']
-          pkgconfig = 'aarch64-linux-gnu-pkg-config'
+          pkg-config = 'aarch64-linux-gnu-pkg-config'
 
           [host_machine]
           system = 'linux'
