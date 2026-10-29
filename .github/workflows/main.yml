@@ -7,6 +7,7 @@ on:
 
 jobs:
   build-panfrost:
+  
     runs-on: ubuntu-22.04
     container:
       image: debian:bookworm
@@ -28,10 +29,16 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
 
-      - name: Patch Android Stub Header for Atomic Support
+      - name: Patch Android Stubs for GCC Compatibility
         run: |
+          # Fix cutils atomic support
           sed -i '1i #ifdef __cplusplus\n#include <atomic>\nusing std::atomic_bool;\n#else\n#include <stdatomic.h>\n#endif' mesa-src/include/android_stub/cutils/trace.h
           
+          # Fix __INTRODUCED_IN and NULL missing definitions in Android stubs
+          find mesa-src/src/android_stub/ -name "*.cpp" | while read file; do
+            sed -i '1i #define __INTRODUCED_IN(x)\n#include <cstddef>\n' "$file"
+          done
+
       - name: Setup Cross-Compilation File with Explicit Pkg-Config Wrapper
         run: |
           cat << 'EOF' > mesa-src/android-aarch64.txt
