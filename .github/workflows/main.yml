@@ -34,7 +34,7 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
           
-      - name: Setup Android NDK Cross-Compilation File with Proper Pkg-Config Stubs
+      - name: Setup Android NDK Cross-Compilation File with Explicit Include Paths
         run: |
           # Create local pkgconfig directory
           mkdir -p /opt/ndk-pkgconfig
@@ -67,6 +67,10 @@ jobs:
           ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
           pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
+
+          [properties]
+          c_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm']
+          cpp_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm']
 
           [host_machine]
           system = 'linux'
