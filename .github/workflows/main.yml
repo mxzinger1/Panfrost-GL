@@ -36,10 +36,26 @@ jobs:
 
       - name: Prepare Isolated Arm64 Libdrm and Official AOSP Headers
         run: |
-          # Isolate arm64 libdrm headers and shared library safely away from glibc root
-          mkdir -p /opt/libdrm-arm64/include /opt/libdrm-arm64/lib
-          cp -r /usr/aarch64-linux-gnu/include/libdrm /opt/libdrm-arm64/include/
-          find /usr/aarch64-linux-gnu -name "libdrm.so*" -exec cp -P {} /opt/libdrm-arm64/lib/ \;
+          mkdir -p /opt/libdrm-arm64/include/libdrm /opt/libdrm-arm64/lib
+
+          # Locate and copy libdrm headers from standard Debian arm64 multiarch paths safely
+          if [ -d /usr/include/aarch64-linux-gnu/libdrm ]; then
+            cp -r /usr/include/aarch64-linux-gnu/libdrm/* /opt/libdrm-arm64/include/libdrm/
+          elif [ -d /usr/aarch64-linux-gnu/include/libdrm ]; then
+            cp -r /usr/aarch64-linux-gnu/include/libdrm/* /opt/libdrm-arm64/include/libdrm/
+          elif [ -d /usr/include/libdrm ]; then
+            cp -r /usr/include/libdrm/* /opt/libdrm-arm64/include/libdrm/
+          fi
+
+          # Also copy parent multiarch headers if available
+          if [ -d /usr/include/aarch64-linux-gnu ]; then
+            cp -r /usr/include/aarch64-linux-gnu/* /opt/libdrm-arm64/include/ 2>/dev/null || true
+          fi
+
+          # Locate and copy arm64 libdrm shared libraries
+          find /usr/lib/aarch64-linux-gnu /usr/aarch64-linux-gnu -name "libdrm.so*" 2>/dev/null | while read -r lib; do
+            cp -P "$lib" /opt/libdrm-arm64/lib/
+          done
 
           # Fetch lightweight official AOSP headers for Android stubs
           mkdir -p /opt/aosp-include
