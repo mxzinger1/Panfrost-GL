@@ -8,32 +8,29 @@ jobs:
     runs-on: ubuntu-22.04
     container:
       image: debian:bookworm
-    
-    steps:
-      - name: Checkout Mesa Source Code
-        uses: actions/checkout@v4
-        with:
-          repository: 'https://gitlab.freedesktop.org/mesa/mesa.git'
-          ref: '24.3'
-          depth: 1
 
-      - name: Install Build Dependencies
+    steps:
+      - name: Install Base Build Tools & Git
         run: |
           apt-get update && apt-get install -y \
             git python3 python3-pip python3-setuptools python3-mako \
             pkg-config ninja-build bison flex gettext build-essential \
             crossbuild-essential-arm64 libexpat1-dev libdrm-dev zip
 
+      - name: Clone Mesa 24.3 Branch from GitLab
+        run: |
+          git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
+          
       - name: Setup Cross-Compilation File
         run: |
-          cat << 'EOF' > android-aarch64.txt
+          cat << 'EOF' > mesa-src/android-aarch64.txt
           [binaries]
           c = ['aarch64-linux-gnu-gcc']
           cpp = ['aarch64-linux-gnu-g++']
           ar = ['aarch64-linux-gnu-ar']
           strip = ['aarch64-linux-gnu-strip']
           pkgconfig = ['aarch64-linux-gnu-pkg-config']
-          
+
           [host_machine]
           system = 'linux'
           cpu_family = 'aarch64'
@@ -41,8 +38,9 @@ jobs:
           endian = 'little'
           EOF
 
-      - name: Configure Mesa with Meson (Panfrost GL Only)
+      - name: Configure Mesa (Panfrost GL Only)
         run: |
+          cd mesa-src
           meson setup build \
             --cross-file android-aarch64.txt \
             -Dplatforms=android \
@@ -58,23 +56,24 @@ jobs:
             -Dbuildtype=release \
             -Db_ndebug=true
 
-      - name: Compile Mesa Panfrost Driver
+      - name: Compile Panfrost Engine
         run: |
+          cd mesa-src
           ninja -C build
 
-      - name: Package Output Artifacts (Flat AdrenoTools Structure)
+      - name: Create Flat AdrenoTools Driver Package
         run: |
           mkdir -p output
-          
-          # Flatten all required libraries directly into the output root
-          find build/ -name "libGL.so*" -exec cp {} output/ \;
-          find build/ -name "libEGL*.so*" -exec cp {} output/ \;
-          find build/ -name "libGLESv2*.so*" -exec cp {} output/ \;
-          find build/ -name "libglapi.so*" -exec cp {} output/ \;
-          find build/ -name "panfrost_dri.so" -exec cp {} output/ \;
-          find build/ -name "libgallium*.so*" -exec cp {} output/ \;
 
-          # Create meta.json at the root level
+          # Extract compiled shared objects into root level
+          find mesa-src/build/ -name "libGL*.so*" -exec cp -d {} output/ \;
+          find mesa-src/build/ -name "libEGL*.so*" -exec cp -d {} output/ \;
+          find mesa-src/build/ -name "libGLESv2*.so*" -exec cp -d {} output/ \;
+          find mesa-src/build/ -name "libglapi*.so*" -exec cp -d {} output/ \;
+          find mesa-src/build/ -name "panfrost_dri.so" -exec cp -d {} output/ \;
+          find mesa-src/build/ -name "libgallium*.so*" -exec cp -d {} output/ \;
+
+          # Generate AdrenoTools meta.json (Author: MXZR)
           cat << 'EOF' > output/meta.json
           {
             "name": "Panfrost Pure OpenGL (Mali-G52)",
@@ -82,7 +81,7 @@ jobs:
             "version": "Mesa 24.3-GL",
             "driverVersion": "Panfrost Gallium",
             "minApi": 28,
-            "libraryName": "libGL.so.1",
+            "libraryName": "libGL.so",
             "hooks": {
               "redirectLibGL": true,
               "enableOpenGL": true
@@ -90,7 +89,7 @@ jobs:
           }
           EOF
 
-          # Zip directly from inside output/ to keep it single-layer
+          # Create 1-layer ZIP
           cd output && zip -r ../Panfrost-Pure-GL-G52.zip ./*
 
       - name: Upload Artifact
