@@ -35,10 +35,19 @@ jobs:
 
       - name: Prepare Isolated Libdrm Headers and Official AOSP Headers
         run: |
-          # Copy libdrm headers flatly and in subdirectory so #include <xf86drm.h> resolves cleanly
-          mkdir -p /opt/libdrm-include/libdrm
-          cp -r /usr/include/* /opt/libdrm-include/
-          cp -r /usr/include/libdrm/* /opt/libdrm-include/libdrm/
+          # Isolate ONLY libdrm headers (do NOT copy root /usr/include/* to avoid glibc header pollution)
+          mkdir -p /opt/libdrm-include
+          if [ -d /usr/include/libdrm ]; then
+            cp -r /usr/include/libdrm/* /opt/libdrm-include/
+          fi
+          if [ -d /usr/include/drm ]; then
+            cp -r /usr/include/drm/* /opt/libdrm-include/
+          fi
+          for f in drm.h drm_fourcc.h xf86drm.h xf86drmMode.h; do
+            if [ -f /usr/include/$f ]; then
+              cp /usr/include/$f /opt/libdrm-include/
+            fi
+          done
 
           # Fetch lightweight official AOSP headers for Android stubs
           mkdir -p /opt/aosp-include
@@ -49,7 +58,7 @@ jobs:
           git clone --depth 1 https://android.googlesource.com/platform/hardware/libhardware /tmp/aosp-hardware
           cp -r /tmp/aosp-hardware/include/* /opt/aosp-include/
 
-      - name: Setup Android NDK Cross-Compilation File with Clean Paths & Binaries
+      - name: Setup Android NDK Cross-Compilation File with Built-In Options
         run: |
           # Create local pkgconfig directory
           mkdir -p /opt/ndk-pkgconfig
@@ -69,7 +78,7 @@ jobs:
           Name: libdrm
           Description: Userspace interface to kernel DRM services
           Version: 2.4.120
-          Cflags: -I${includedir} -I${includedir}/libdrm
+          Cflags: -I${includedir}
           Libs: -L/opt/ndk-pkgconfig -ldrm
           EOF
 
@@ -83,9 +92,9 @@ jobs:
           objcopy = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
           pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
 
-          [properties]
-          c_args = ['-I/opt/libdrm-include', '-I/opt/libdrm-include/libdrm', '-I/opt/aosp-include']
-          cpp_args = ['-I/opt/libdrm-include', '-I/opt/libdrm-include/libdrm', '-I/opt/aosp-include']
+          [built-in options]
+          c_args = ['-I/opt/libdrm-include', '-I/opt/aosp-include']
+          cpp_args = ['-I/opt/libdrm-include', '-I/opt/aosp-include']
 
           [host_machine]
           system = 'linux'
