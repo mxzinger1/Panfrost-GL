@@ -18,7 +18,7 @@ jobs:
             git curl unzip python3 python3-pip python3-setuptools python3-mako python3-yaml \
             pkg-config ninja-build bison flex gettext build-essential zip
 
-      - name: Install Modern Meson via Pip
+      - name: Install Modern Meson via Pip (Container-safe override)
         run: |
           pip3 install --no-cache-dir --upgrade meson --break-system-packages
 
@@ -73,7 +73,6 @@ jobs:
             -Dllvm=disabled \
             -Dshared-glapi=enabled \
             -Dandroid-stub=true \
-            -Dallow-fallback-for=libdrm \
             -Dbuildtype=release \
             -Db_ndebug=true
 
