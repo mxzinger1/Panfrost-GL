@@ -34,7 +34,14 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
           
-      - name: Setup Android NDK Cross-Compilation File with Explicit Include Paths
+      - name: Patch Mesa Android Stubs for NDK Compatibility
+        run: |
+          # Inject missing __INTRODUCED_IN macro and cstddef header for android_stub files
+          find mesa-src/src/android_stub/ -name "*.cpp" -o -name "*.h" | while read file; do
+            sed -i '1i #ifndef __INTRODUCED_IN\n#define __INTRODUCED_IN(x)\n#endif\n#include <cstddef>\n' "$file"
+          done
+
+      - name: Setup Android NDK Cross-Compilation File with Full Binaries
         run: |
           # Create local pkgconfig directory
           mkdir -p /opt/ndk-pkgconfig
@@ -46,7 +53,7 @@ jobs:
             echo "Description: Android $lib stub" >> /opt/ndk-pkgconfig/$lib.pc
           done
 
-          # Create a proper libdrm.pc pointing to the multiarch libdrm-dev:arm64 headers
+          # Create libdrm.pc pointing to multiarch libdrm-dev:arm64 headers
           cat << 'EOF' > /opt/ndk-pkgconfig/libdrm.pc
           prefix=/usr/aarch64-linux-gnu
           exec_prefix=${prefix}
@@ -66,6 +73,8 @@ jobs:
           cpp = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++'
           ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          nm = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm'
+          objcopy = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
           pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
 
           [properties]
