@@ -50,7 +50,7 @@ jobs:
           git clone --depth 1 https://android.googlesource.com/platform/hardware/libhardware /tmp/aosp-hardware
           cp -r /tmp/aosp-hardware/include/* /opt/aosp-include/
 
-      - name: Setup Android NDK Cross-Compilation File with AOSP Include Paths
+      - name: Setup Android NDK Cross-Compilation File (Cleaned Include Order)
         run: |
           # Create local pkgconfig directory
           mkdir -p /opt/ndk-pkgconfig
@@ -87,8 +87,8 @@ jobs:
           pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
 
           [properties]
-          c_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm', '-I/opt/aosp-include']
-          cpp_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm', '-I/opt/aosp-include']
+          c_args = ['-I/opt/aosp-include']
+          cpp_args = ['-I/opt/aosp-include']
 
           [host_machine]
           system = 'linux'
