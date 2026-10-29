@@ -12,13 +12,15 @@ jobs:
       image: debian:bookworm
 
     steps:
-      - name: Install System Build Dependencies
+      - name: Enable Multiarch & Install Dependencies
         run: |
+          dpkg --add-architecture arm64
           apt-get update && apt-get install -y \
             git curl unzip python3 python3-pip python3-setuptools python3-mako python3-yaml \
-            pkg-config ninja-build bison flex gettext build-essential zip
+            pkg-config ninja-build bison flex gettext build-essential \
+            crossbuild-essential-arm64 libdrm-dev:arm64 libexpat1-dev:arm64 zip
 
-      - name: Install Modern Meson via Pip
+      - name: Install Modern Meson via Pip (Container-safe override)
         run: |
           pip3 install --no-cache-dir --upgrade meson --break-system-packages
 
@@ -40,7 +42,7 @@ jobs:
           cpp = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++'
           ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
-          pkgconfig = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/pkg-config'
+          pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig', '/usr/bin/pkg-config']
 
           [host_machine]
           system = 'linux'
