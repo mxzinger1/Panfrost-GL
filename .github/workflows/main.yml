@@ -30,7 +30,7 @@ jobs:
 
       - name: Patch Android Stub Header for Atomic Support
         run: |
-          sed -i '1i #ifdef __cplusplus\n#include <atomic>\n#else\n#include <stdatomic.h>\n#endif' mesa-src/include/android_stub/cutils/trace.h
+          sed -i '1i #ifdef __cplusplus\n#include <atomic>\nusing std::atomic_bool;\n#else\n#include <stdatomic.h>\n#endif' mesa-src/include/android_stub/cutils/trace.h
           
       - name: Setup Cross-Compilation File with Explicit Pkg-Config Wrapper
         run: |
