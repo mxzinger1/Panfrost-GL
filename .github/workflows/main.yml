@@ -33,15 +33,24 @@ jobs:
       - name: Clone Mesa 24.3 Branch from GitLab
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
-          
-      - name: Patch Mesa Android Stubs for NDK Compatibility
-        run: |
-          # Inject missing __INTRODUCED_IN macro and cstddef header for android_stub files
-          find mesa-src/src/android_stub/ -name "*.cpp" -o -name "*.h" | while read file; do
-            sed -i '1i #ifndef __INTRODUCED_IN\n#define __INTRODUCED_IN(x)\n#endif\n#include <cstddef>\n' "$file"
-          done
 
-      - name: Setup Android NDK Cross-Compilation File with Full Binaries
+      - name: Fetch Official AOSP Headers (Lightweight)
+        run: |
+          mkdir -p /opt/aosp-include
+          
+          # System Core headers (cutils, log, etc.)
+          git clone --depth 1 https://android.googlesource.com/platform/system/core /tmp/aosp-core
+          cp -r /tmp/aosp-core/include/* /opt/aosp-include/
+          
+          # Frameworks Native headers (ui, nativewindow, etc.)
+          git clone --depth 1 https://android.googlesource.com/platform/frameworks/native /tmp/aosp-native
+          cp -r /tmp/aosp-native/include/* /opt/aosp-include/
+          
+          # Hardware headers (hardware/gralloc.h, etc.)
+          git clone --depth 1 https://android.googlesource.com/platform/hardware/libhardware /tmp/aosp-hardware
+          cp -r /tmp/aosp-hardware/include/* /opt/aosp-include/
+
+      - name: Setup Android NDK Cross-Compilation File with AOSP Include Paths
         run: |
           # Create local pkgconfig directory
           mkdir -p /opt/ndk-pkgconfig
@@ -78,8 +87,8 @@ jobs:
           pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
 
           [properties]
-          c_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm']
-          cpp_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm']
+          c_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm', '-I/opt/aosp-include']
+          cpp_args = ['-I/usr/aarch64-linux-gnu/include', '-I/usr/aarch64-linux-gnu/include/libdrm', '-I/opt/aosp-include']
 
           [host_machine]
           system = 'linux'
