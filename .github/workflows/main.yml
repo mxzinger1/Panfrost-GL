@@ -12,12 +12,13 @@ jobs:
       image: debian:bookworm
 
     steps:
-      - name: Install System Dependencies
+      - name: Enable Multiarch & Install System Dependencies
         run: |
+          dpkg --add-architecture arm64
           apt-get update && apt-get install -y \
             git curl unzip python3 python3-pip python3-setuptools python3-mako python3-yaml \
             pkg-config ninja-build bison flex gettext build-essential \
-            libdrm-dev libexpat1-dev zip
+            crossbuild-essential-arm64 libdrm-dev:arm64 libexpat1-dev:arm64 zip
 
       - name: Install Modern Meson via Pip (Container-safe override)
         run: |
@@ -33,21 +34,12 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
 
-      - name: Prepare Isolated Libdrm Headers and Official AOSP Headers
+      - name: Prepare Isolated Arm64 Libdrm and Official AOSP Headers
         run: |
-          # Isolate ONLY libdrm headers (do NOT copy root /usr/include/* to avoid glibc header pollution)
-          mkdir -p /opt/libdrm-include
-          if [ -d /usr/include/libdrm ]; then
-            cp -r /usr/include/libdrm/* /opt/libdrm-include/
-          fi
-          if [ -d /usr/include/drm ]; then
-            cp -r /usr/include/drm/* /opt/libdrm-include/
-          fi
-          for f in drm.h drm_fourcc.h xf86drm.h xf86drmMode.h; do
-            if [ -f /usr/include/$f ]; then
-              cp /usr/include/$f /opt/libdrm-include/
-            fi
-          done
+          # Isolate arm64 libdrm headers and shared library safely away from glibc root
+          mkdir -p /opt/libdrm-arm64/include /opt/libdrm-arm64/lib
+          cp -r /usr/aarch64-linux-gnu/include/libdrm /opt/libdrm-arm64/include/
+          find /usr/aarch64-linux-gnu -name "libdrm.so*" -exec cp -P {} /opt/libdrm-arm64/lib/ \;
 
           # Fetch lightweight official AOSP headers for Android stubs
           mkdir -p /opt/aosp-include
@@ -58,7 +50,7 @@ jobs:
           git clone --depth 1 https://android.googlesource.com/platform/hardware/libhardware /tmp/aosp-hardware
           cp -r /tmp/aosp-hardware/include/* /opt/aosp-include/
 
-      - name: Setup Android NDK Cross-Compilation File with Built-In Options
+      - name: Setup Android NDK Cross-Compilation File with Arm64 Libdrm Pkg-Config
         run: |
           # Create local pkgconfig directory
           mkdir -p /opt/ndk-pkgconfig
@@ -70,16 +62,18 @@ jobs:
             echo "Description: Android $lib stub" >> /opt/ndk-pkgconfig/$lib.pc
           done
 
-          # Create clean libdrm.pc pointing to isolated headers
+          # Create proper libdrm.pc pointing to isolated arm64 headers and library
           cat << 'EOF' > /opt/ndk-pkgconfig/libdrm.pc
-          prefix=/opt/libdrm-include
-          includedir=${prefix}
+          prefix=/opt/libdrm-arm64
+          exec_prefix=${prefix}
+          libdir=${prefix}/lib
+          includedir=${prefix}/include
 
           Name: libdrm
           Description: Userspace interface to kernel DRM services
           Version: 2.4.120
-          Cflags: -I${includedir}
-          Libs: -L/opt/ndk-pkgconfig -ldrm
+          Cflags: -I${includedir} -I${includedir}/libdrm
+          Libs: -L${libdir} -ldrm
           EOF
 
           cat << 'EOF' > mesa-src/android-ndk.txt
@@ -93,8 +87,8 @@ jobs:
           pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
 
           [built-in options]
-          c_args = ['-I/opt/libdrm-include', '-I/opt/aosp-include']
-          cpp_args = ['-I/opt/libdrm-include', '-I/opt/aosp-include']
+          c_args = ['-I/opt/aosp-include']
+          cpp_args = ['-I/opt/aosp-include']
 
           [host_machine]
           system = 'linux'
