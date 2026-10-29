@@ -1,1 +1,99 @@
+name: Build Pure Panfrost OpenGL Driver
 
+on:
+  workflow_dispatch:
+
+jobs:
+  build-panfrost:
+    runs-on: ubuntu-22.04
+    container:
+      image: debian:bookworm
+    
+    steps:
+      - name: Checkout Mesa Source Code
+        uses: actions/checkout@v4
+        with:
+          repository: 'https://gitlab.freedesktop.org/mesa/mesa.git'
+          ref: 'mesa-24.3.0'
+          depth: 1
+
+      - name: Install Build Dependencies
+        run: |
+          apt-get update && apt-get install -y \
+            git python3 python3-pip python3-setuptools python3-mako \
+            pkg-config ninja-build bison flex gettext build-essential \
+            crossbuild-essential-arm64 libexpat1-dev libdrm-dev zip
+
+      - name: Setup Cross-Compilation File
+        run: |
+          cat << 'EOF' > android-aarch64.txt
+          [binaries]
+          c = ['aarch64-linux-gnu-gcc']
+          cpp = ['aarch64-linux-gnu-g++']
+          ar = ['aarch64-linux-gnu-ar']
+          strip = ['aarch64-linux-gnu-strip']
+          pkgconfig = ['aarch64-linux-gnu-pkg-config']
+          
+          [host_machine]
+          system = 'linux'
+          cpu_family = 'aarch64'
+          cpu = 'armv8-a'
+          endian = 'little'
+          EOF
+
+      - name: Configure Mesa with Meson (Panfrost GL Only)
+        run: |
+          meson setup build \
+            --cross-file android-aarch64.txt \
+            -Dplatforms=android \
+            -Dgallium-drivers=panfrost \
+            -Dvulkan-drivers= \
+            -Dgles1=disabled \
+            -Dgles2=enabled \
+            -Dopengl=true \
+            -Dglx=disabled \
+            -Degl=enabled \
+            -Dllvm=disabled \
+            -Dshared-glapi=enabled \
+            -Dbuildtype=release \
+            -Db_ndebug=true
+
+      - name: Compile Mesa Panfrost Driver
+        run: |
+          ninja -C build
+
+      - name: Package Output Artifacts
+        run: |
+          mkdir -p output/lib
+          
+          # Copy compiled Panfrost Gallium & GL API shared objects
+          find build/ -name "libGL.so*" -exec cp {} output/lib/ \;
+          find build/ -name "libEGL*.so*" -exec cp {} output/lib/ \;
+          find build/ -name "libGLESv2*.so*" -exec cp {} output/lib/ \;
+          find build/ -name "libglapi.so*" -exec cp {} output/lib/ \;
+          find build/ -name "panfrost_dri.so" -exec cp {} output/lib/ \;
+          find build/ -name "libgallium*.so*" -exec cp {} output/lib/ \;
+
+          # Create meta.json for AdrenoTools / Container Loader
+          cat << 'EOF' > output/meta.json
+          {
+            "name": "Panfrost Pure OpenGL (Mali-G52)",
+            "author": "MXZR",
+            "version": "Mesa 24.3.0-GL",
+            "driverVersion": "Panfrost Gallium",
+            "minApi": 28,
+            "libraryName": "libGL.so.1",
+            "hooks": {
+              "redirectLibGL": true,
+              "enableOpenGL": true
+            }
+          }
+          EOF
+
+          cd output && zip -r ../Panfrost-Pure-GL-G52.zip *
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panfrost-Pure-GL-G52
+          path: Panfrost-Pure-GL-G52.zip
