@@ -28,7 +28,7 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
           
-      - name: Setup Cross-Compilation File
+      - name: Setup Cross-Compilation File with Explicit Pkg-Config Wrapper
         run: |
           cat << 'EOF' > mesa-src/android-aarch64.txt
           [binaries]
@@ -36,7 +36,7 @@ jobs:
           cpp = ['aarch64-linux-gnu-g++']
           ar = ['aarch64-linux-gnu-ar']
           strip = ['aarch64-linux-gnu-strip']
-          pkgconfig = 'aarch64-linux-gnu-pkg-config'
+          pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig', '/usr/bin/pkg-config']
 
           [host_machine]
           system = 'linux'
