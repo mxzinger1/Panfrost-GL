@@ -34,28 +34,35 @@ jobs:
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
 
-      - name: Prepare Isolated Arm64 Libdrm and Official AOSP Headers
+      - name: Prepare Isolated Arm64 Libdrm and Official AOSP Headers (Dynamic dpkg Location)
         run: |
           mkdir -p /opt/libdrm-arm64/include/libdrm /opt/libdrm-arm64/lib
 
-          # Locate and copy libdrm headers from standard Debian arm64 multiarch paths safely
-          if [ -d /usr/include/aarch64-linux-gnu/libdrm ]; then
-            cp -r /usr/include/aarch64-linux-gnu/libdrm/* /opt/libdrm-arm64/include/libdrm/
-          elif [ -d /usr/aarch64-linux-gnu/include/libdrm ]; then
-            cp -r /usr/aarch64-linux-gnu/include/libdrm/* /opt/libdrm-arm64/include/libdrm/
-          elif [ -d /usr/include/libdrm ]; then
-            cp -r /usr/include/libdrm/* /opt/libdrm-arm64/include/libdrm/
+          # Dynamically locate libdrm headers using dpkg package manager query
+          HEADER_PATH=$(dpkg -L libdrm-dev:arm64 2>/dev/null | grep 'xf86drm.h' | head -n 1)
+          if [ -n "$HEADER_PATH" ]; then
+            DRM_INC_DIR=$(dirname "$HEADER_PATH")
+            cp -r "$DRM_INC_DIR"/* /opt/libdrm-arm64/include/libdrm/
+            # Also copy parent headers if available
+            PARENT_DIR=$(dirname "$DRM_INC_DIR")
+            cp -r "$PARENT_DIR"/*.h /opt/libdrm-arm64/include/ 2>/dev/null || true
+          else
+            # Fallback search if dpkg query is empty
+            find /usr/include -name "xf86drm.h" -exec dirname {} \; | while read -r d; do
+              cp -r "$d"/* /opt/libdrm-arm64/include/libdrm/
+            done
           fi
 
-          # Also copy parent multiarch headers if available
-          if [ -d /usr/include/aarch64-linux-gnu ]; then
-            cp -r /usr/include/aarch64-linux-gnu/* /opt/libdrm-arm64/include/ 2>/dev/null || true
+          # Dynamically locate arm64 libdrm shared library
+          LIB_PATH=$(dpkg -L libdrm2:arm64 libdrm-dev:arm64 2>/dev/null | grep -E 'libdrm\.so(\.[0-9]+)*$' | head -n 1)
+          if [ -z "$LIB_PATH" ]; then
+            LIB_PATH=$(find /usr/lib /usr/local/lib -name "libdrm.so*" 2>/dev/null | grep aarch64 | head -n 1)
           fi
 
-          # Locate and copy arm64 libdrm shared libraries
-          find /usr/lib/aarch64-linux-gnu /usr/aarch64-linux-gnu -name "libdrm.so*" 2>/dev/null | while read -r lib; do
-            cp -P "$lib" /opt/libdrm-arm64/lib/
-          done
+          if [ -n "$LIB_PATH" ]; then
+            LIB_DIR=$(dirname "$LIB_PATH")
+            cp -P "$LIB_DIR"/libdrm.so* /opt/libdrm-arm64/lib/
+          fi
 
           # Fetch lightweight official AOSP headers for Android stubs
           mkdir -p /opt/aosp-include
