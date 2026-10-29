@@ -1,4 +1,4 @@
-name: Build Pure Panfrost OpenGL Driver
+name: Build Pure Panfrost OpenGL Driver (Android NDK / Bionic)
 
 on:
   push:
@@ -7,47 +7,40 @@ on:
 
 jobs:
   build-panfrost:
-  
     runs-on: ubuntu-22.04
     container:
       image: debian:bookworm
 
     steps:
-      - name: Enable Multiarch & Install Dependencies
+      - name: Install System Build Dependencies
         run: |
-          dpkg --add-architecture arm64
           apt-get update && apt-get install -y \
-            git python3 python3-pip python3-setuptools python3-mako python3-yaml \
-            pkg-config ninja-build bison flex gettext build-essential \
-            crossbuild-essential-arm64 libdrm-dev:arm64 libexpat1-dev:arm64 zip
+            git curl unzip python3 python3-pip python3-setuptools python3-mako python3-yaml \
+            pkg-config ninja-build bison flex gettext build-essential zip
 
-      - name: Install Modern Meson via Pip (Container-safe override)
+      - name: Install Modern Meson via Pip
         run: |
           pip3 install --no-cache-dir --upgrade meson --break-system-packages
+
+      - name: Download and Setup Android NDK r26d
+        run: |
+          curl -L https://dl.google.com/android/repository/android-ndk-r26d-linux.zip -o ndk.zip
+          unzip -q ndk.zip -d /opt/
+          mv /opt/android-ndk-r26d /opt/ndk
 
       - name: Clone Mesa 24.3 Branch from GitLab
         run: |
           git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
-
-      - name: Patch Android Stubs for GCC Compatibility
-        run: |
-          # Fix cutils atomic support
-          sed -i '1i #ifdef __cplusplus\n#include <atomic>\nusing std::atomic_bool;\n#else\n#include <stdatomic.h>\n#endif' mesa-src/include/android_stub/cutils/trace.h
           
-          # Fix __INTRODUCED_IN and NULL missing definitions in Android stubs
-          find mesa-src/src/android_stub/ -name "*.cpp" | while read file; do
-            sed -i '1i #define __INTRODUCED_IN(x)\n#include <cstddef>\n' "$file"
-          done
-
-      - name: Setup Cross-Compilation File with Explicit Pkg-Config Wrapper
+      - name: Setup Android NDK Cross-Compilation File
         run: |
-          cat << 'EOF' > mesa-src/android-aarch64.txt
+          cat << 'EOF' > mesa-src/android-ndk.txt
           [binaries]
-          c = ['aarch64-linux-gnu-gcc']
-          cpp = ['aarch64-linux-gnu-g++']
-          ar = ['aarch64-linux-gnu-ar']
-          strip = ['aarch64-linux-gnu-strip']
-          pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig', '/usr/bin/pkg-config']
+          c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
+          cpp = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++'
+          ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+          strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          pkgconfig = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/pkg-config'
 
           [host_machine]
           system = 'linux'
@@ -56,11 +49,11 @@ jobs:
           endian = 'little'
           EOF
 
-      - name: Configure Mesa (Panfrost GL Only)
+      - name: Configure Mesa (Native Bionic / Panfrost GL)
         run: |
           cd mesa-src
           meson setup build \
-            --cross-file android-aarch64.txt \
+            --cross-file android-ndk.txt \
             -Dplatforms=android \
             -Dgallium-drivers=panfrost \
             -Dvulkan-drivers= \
@@ -71,7 +64,6 @@ jobs:
             -Degl=enabled \
             -Dllvm=disabled \
             -Dshared-glapi=enabled \
-            -Dandroid-stub=true \
             -Dbuildtype=release \
             -Db_ndebug=true
 
