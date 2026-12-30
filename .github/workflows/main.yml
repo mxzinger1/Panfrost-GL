@@ -1,105 +1,72 @@
-name: Build Pure Panfrost OpenGL Driver (Android NDK / Bionic)
+name: Build Malidio Gladio + Panfrost GL
 
 on:
-  push:
-    branches: [ "main", "master" ]
   workflow_dispatch:
+    inputs:
+      gladio_version:
+        description: 'Malidio package version (v1, v2, ...)'
+        required: true
+        default: 'v2'
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-  build-panfrost:
-    runs-on: ubuntu-22.04
-    container:
-      image: debian:bookworm
-
+  gladio:
+    name: Build Malidio as gladio
+    runs-on: ubuntu-latest
     steps:
-      - name: Enable Multiarch & Install System Dependencies
+      - name: Checkout Malidio
+        uses: actions/checkout@v4
+        with:
+          repository: mxzinger1/Malidio
+          ref: main
+          path: malidio
+      - name: Install Android NDK 29.0.14206865
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"'
+      - name: Configure Malidio
+        run: cmake -S malidio -B build/gladio -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/29.0.14206865/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+      - name: Compile Malidio
+        run: cmake --build build/gladio -j2
+      - name: Package Malidio as gladio
         run: |
-          dpkg --add-architecture arm64
-          apt-get update && apt-get install -y \
-            git curl unzip python3 python3-pip python3-setuptools python3-mako python3-yaml \
-            pkg-config ninja-build bison flex gettext build-essential \
-            crossbuild-essential-arm64 libdrm-dev:arm64 libexpat1-dev:arm64 zip
+          mkdir -p dist
+          cp build/gladio/libgladio.so dist/libGL.so.1
+          "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded dist/libGL.so.1
+          python3 malidio/tools/check_exports.py dist/libGL.so.1
+          python3 malidio/tools/package_release.py --library dist/libGL.so.1 --version "Malidio ${{ inputs.gladio_version }}" --commit "$GITHUB_SHA" --package-version "${{ inputs.gladio_version }}" --output dist
+          (cd dist && sha256sum libGL.so.1 *.zip > SHA256SUMS)
+      - name: Upload gladio artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Malidio-gladio
+          path: dist/
+          retention-days: 7
 
-      - name: Install Modern Meson via Pip (Container-safe override)
+  panfrost:
+    name: Build Panfrost GL
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install build dependencies
         run: |
-          pip3 install --no-cache-dir --upgrade meson --break-system-packages
+          sudo apt-get update
+          sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
+            pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip
+          sudo pip3 install --no-cache-dir --upgrade meson --break-system-packages
 
-      - name: Download and Setup Android NDK r26d
+      - name: Download Android NDK r26d
         run: |
           curl -L https://dl.google.com/android/repository/android-ndk-r26d-linux.zip -o ndk.zip
           unzip -q ndk.zip -d /opt/
-          mv /opt/android-ndk-r26d /opt/ndk
+          sudo mv /opt/android-ndk-r26d /opt/ndk
 
-      - name: Clone Mesa 24.3 Branch from GitLab
+      - name: Clone Mesa 24.3
+        run: git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
+
+      - name: Configure Mesa (Panfrost GL)
         run: |
-          git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
-
-      - name: Prepare Isolated Arm64 Libdrm and Official AOSP Headers (Dynamic dpkg Location)
-        run: |
-          mkdir -p /opt/libdrm-arm64/include/libdrm /opt/libdrm-arm64/lib
-
-          # Dynamically locate libdrm headers using dpkg package manager query
-          HEADER_PATH=$(dpkg -L libdrm-dev:arm64 2>/dev/null | grep 'xf86drm.h' | head -n 1)
-          if [ -n "$HEADER_PATH" ]; then
-            DRM_INC_DIR=$(dirname "$HEADER_PATH")
-            cp -r "$DRM_INC_DIR"/* /opt/libdrm-arm64/include/libdrm/
-            # Also copy parent headers if available
-            PARENT_DIR=$(dirname "$DRM_INC_DIR")
-            cp -r "$PARENT_DIR"/*.h /opt/libdrm-arm64/include/ 2>/dev/null || true
-          else
-            # Fallback search if dpkg query is empty
-            find /usr/include -name "xf86drm.h" -exec dirname {} \; | while read -r d; do
-              cp -r "$d"/* /opt/libdrm-arm64/include/libdrm/
-            done
-          fi
-
-          # Dynamically locate arm64 libdrm shared library
-          LIB_PATH=$(dpkg -L libdrm2:arm64 libdrm-dev:arm64 2>/dev/null | grep -E 'libdrm\.so(\.[0-9]+)*$' | head -n 1)
-          if [ -z "$LIB_PATH" ]; then
-            LIB_PATH=$(find /usr/lib /usr/local/lib -name "libdrm.so*" 2>/dev/null | grep aarch64 | head -n 1)
-          fi
-
-          if [ -n "$LIB_PATH" ]; then
-            LIB_DIR=$(dirname "$LIB_PATH")
-            cp -P "$LIB_DIR"/libdrm.so* /opt/libdrm-arm64/lib/
-          fi
-
-          # Fetch lightweight official AOSP headers for Android stubs
-          mkdir -p /opt/aosp-include
-          git clone --depth 1 https://android.googlesource.com/platform/system/core /tmp/aosp-core
-          cp -r /tmp/aosp-core/include/* /opt/aosp-include/
-          git clone --depth 1 https://android.googlesource.com/platform/frameworks/native /tmp/aosp-native
-          cp -r /tmp/aosp-native/include/* /opt/aosp-include/
-          git clone --depth 1 https://android.googlesource.com/platform/hardware/libhardware /tmp/aosp-hardware
-          cp -r /tmp/aosp-hardware/include/* /opt/aosp-include/
-
-      - name: Setup Android NDK Cross-Compilation File with Arm64 Libdrm Pkg-Config
-        run: |
-          # Create local pkgconfig directory
-          mkdir -p /opt/ndk-pkgconfig
-
-          # Create stubs for Android system libraries
-          for lib in cutils hardware sync nativewindow log; do
-            echo "Name: $lib" > /opt/ndk-pkgconfig/$lib.pc
-            echo "Version: 28" >> /opt/ndk-pkgconfig/$lib.pc
-            echo "Description: Android $lib stub" >> /opt/ndk-pkgconfig/$lib.pc
-          done
-
-          # Create proper libdrm.pc pointing to isolated arm64 headers and library
-          cat << 'EOF' > /opt/ndk-pkgconfig/libdrm.pc
-          prefix=/opt/libdrm-arm64
-          exec_prefix=${prefix}
-          libdir=${prefix}/lib
-          includedir=${prefix}/include
-
-          Name: libdrm
-          Description: Userspace interface to kernel DRM services
-          Version: 2.4.120
-          Cflags: -I${includedir} -I${includedir}/libdrm
-          Libs: -L${libdir} -ldrm
-          EOF
-
-          cat << 'EOF' > mesa-src/android-ndk.txt
+          cat > android-ndk.txt <<'EOF'
           [binaries]
           c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
           cpp = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++'
@@ -107,24 +74,15 @@ jobs:
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
           nm = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm'
           objcopy = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
-          pkg-config = ['env', 'PKG_CONFIG_LIBDIR=/opt/ndk-pkgconfig', '/usr/bin/pkg-config']
-
-          [built-in options]
-          c_args = ['-I/opt/aosp-include']
-          cpp_args = ['-I/opt/aosp-include']
-
           [host_machine]
           system = 'linux'
           cpu_family = 'aarch64'
           cpu = 'armv8-a'
           endian = 'little'
           EOF
-
-      - name: Configure Mesa (Native Bionic / Panfrost GL)
-        run: |
           cd mesa-src
           meson setup build \
-            --cross-file android-ndk.txt \
+            --cross-file ../android-ndk.txt \
             -Dplatforms=android \
             -Dgallium-drivers=panfrost \
             -Dvulkan-drivers= \
@@ -139,25 +97,19 @@ jobs:
             -Dbuildtype=release \
             -Db_ndebug=true
 
-      - name: Compile Panfrost Engine
-        run: |
-          cd mesa-src
-          ninja -C build
+      - name: Compile Panfrost
+        run: ninja -C mesa-src/build -j2
 
-      - name: Create Flat AdrenoTools Driver Package
+      - name: Package Panfrost GL
         run: |
           mkdir -p output
-
-          # Extract compiled shared objects into root level
-          find mesa-src/build/ -name "libGL*.so*" -exec cp -d {} output/ \;
-          find mesa-src/build/ -name "libEGL*.so*" -exec cp -d {} output/ \;
-          find mesa-src/build/ -name "libGLESv2*.so*" -exec cp -d {} output/ \;
-          find mesa-src/build/ -name "libglapi*.so*" -exec cp -d {} output/ \;
-          find mesa-src/build/ -name "panfrost_dri.so" -exec cp -d {} output/ \;
-          find mesa-src/build/ -name "libgallium*.so*" -exec cp -d {} output/ \;
-
-          # Generate AdrenoTools meta.json (Author: MXZR)
-          cat << 'EOF' > output/meta.json
+          find mesa-src/build -name 'libGL*.so*' -exec cp -d {} output/ \;
+          find mesa-src/build -name 'libEGL*.so*' -exec cp -d {} output/ \;
+          find mesa-src/build -name 'libGLESv2*.so*' -exec cp -d {} output/ \;
+          find mesa-src/build -name 'libglapi*.so*' -exec cp -d {} output/ \;
+          find mesa-src/build -name 'panfrost_dri.so' -exec cp -d {} output/ \;
+          find mesa-src/build -name 'libgallium*.so*' -exec cp -d {} output/ \;
+          cat > output/meta.json <<'EOF'
           {
             "name": "Panfrost Pure OpenGL (Mali-G52)",
             "author": "MXZR",
@@ -171,12 +123,11 @@ jobs:
             }
           }
           EOF
+          (cd output && zip -r ../Panfrost-Pure-GL-G52.zip ./*)
 
-          # Create 1-layer ZIP
-          cd output && zip -r ../Panfrost-Pure-GL-G52.zip ./*
-
-      - name: Upload Artifact
+      - name: Upload Panfrost artifact
         uses: actions/upload-artifact@v4
         with:
           name: Panfrost-Pure-GL-G52
           path: Panfrost-Pure-GL-G52.zip
+          retention-days: 7
