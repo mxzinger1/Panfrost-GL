@@ -55,7 +55,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
             pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip
-          sudo pip3 install --no-cache-dir --upgrade meson --break-system-packages
+          sudo pip3 install --no-cache-dir --upgrade meson
 
       - name: Download Android NDK r26d
         run: |
@@ -114,10 +114,9 @@ jobs:
           find mesa-src/build -name 'libgallium*.so*' -exec cp -d {} output/ \;
           cat > output/README.txt <<'EOF'
           Panfrost GL (kbase) for Malidio.
-          Needs PAN_EXPERIMENTAL_KBASE_GL=1 in the container environment.
-          Put these .so files in a folder inside the container and point
-          GLADIO_EGL_LIBRARY and GLADIO_GLES_LIBRARY at libEGL.so and libGLESv2.so
-          in that folder.
+          Malidio sets PAN_EXPERIMENTAL_KBASE_GL=1 by itself when it finds these
+          libraries beside libGL.so.1, or point GLADIO_EGL_LIBRARY and
+          GLADIO_GLES_LIBRARY at libEGL.so and libGLESv2.so in this folder.
           EOF
           (cd output && zip -r ../Panfrost-GL-kbase.zip ./*)
 
