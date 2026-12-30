@@ -47,7 +47,7 @@ jobs:
           retention-days: 7
 
   panfrost:
-    name: Build Panfrost GL (Mesa 26.3.3)
+    name: Build Panfrost GL kbase (Mesa fork)
     runs-on: ubuntu-22.04
     steps:
       - name: Install build dependencies
@@ -63,10 +63,10 @@ jobs:
           unzip -q ndk.zip -d /opt/
           sudo mv /opt/android-ndk-r26d /opt/ndk
 
-      - name: Clone Mesa 26.3.3
-        run: git clone --depth 1 --branch mesa-26.3.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
+      - name: Clone FristOneRR Mesa kbase fork
+        run: git clone --depth 1 https://github.com/FristOneRR-Admin/FristOneRR-Panvk-Source.git mesa-src
 
-      - name: Configure Mesa (Panfrost GL)
+      - name: Configure Mesa (Panfrost GL on kbase)
         run: |
           cat > android-ndk.txt <<'EOF'
           [binaries]
@@ -87,47 +87,43 @@ jobs:
             --cross-file ../android-ndk.txt \
             -Dplatforms=android \
             -Dgallium-drivers=panfrost \
+            -Dpanfrost-kmds=kbase \
+            -Dpanfrost-rust=false \
             -Dvulkan-drivers= \
             -Dgles1=disabled \
             -Dgles2=enabled \
             -Dglx=disabled \
             -Degl=enabled \
+            -Dopengl=true \
             -Dllvm=disabled \
             -Dandroid-stub=true \
+            -Dbuild-tests=false \
             -Dbuildtype=release \
             -Db_ndebug=true
 
-      - name: Compile Panfrost
+      - name: Compile Panfrost kbase
         run: ninja -C mesa-src/build -j2
 
-      - name: Package Panfrost GL
+      - name: Package Panfrost GL kbase
         run: |
           mkdir -p output
-          find mesa-src/build -name 'libGL*.so*' -exec cp -d {} output/ \;
           find mesa-src/build -name 'libEGL*.so*' -exec cp -d {} output/ \;
           find mesa-src/build -name 'libGLESv2*.so*' -exec cp -d {} output/ \;
           find mesa-src/build -name 'libglapi*.so*' -exec cp -d {} output/ \;
           find mesa-src/build -name 'panfrost_dri.so' -exec cp -d {} output/ \;
           find mesa-src/build -name 'libgallium*.so*' -exec cp -d {} output/ \;
-          cat > output/meta.json <<'EOF'
-          {
-            "name": "Panfrost Pure OpenGL (Mali-G52)",
-            "author": "MXZR",
-            "version": "Mesa 26.3.3-GL",
-            "driverVersion": "Panfrost Gallium",
-            "minApi": 28,
-            "libraryName": "libGL.so",
-            "hooks": {
-              "redirectLibGL": true,
-              "enableOpenGL": true
-            }
-          }
+          cat > output/README.txt <<'EOF'
+          Panfrost GL (kbase) for Malidio.
+          Needs PAN_EXPERIMENTAL_KBASE_GL=1 in the container environment.
+          Put these .so files in a folder inside the container and point
+          GLADIO_EGL_LIBRARY and GLADIO_GLES_LIBRARY at libEGL.so and libGLESv2.so
+          in that folder.
           EOF
-          (cd output && zip -r ../Panfrost-Pure-GL-G52.zip ./*)
+          (cd output && zip -r ../Panfrost-GL-kbase.zip ./*)
 
       - name: Upload Panfrost artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Panfrost-Pure-GL-G52
-          path: Panfrost-Pure-GL-G52.zip
+          name: Panfrost-GL-kbase
+          path: Panfrost-GL-kbase.zip
           retention-days: 7
