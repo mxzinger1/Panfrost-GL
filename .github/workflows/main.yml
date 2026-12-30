@@ -48,14 +48,17 @@ jobs:
 
   panfrost:
     name: Build Panfrost GL kbase (Mesa fork)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
-            pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip
-          sudo pip3 install --no-cache-dir --upgrade meson
+            pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip \
+            llvm-18-dev libclang-cpp18-dev libclang-18-dev libclc-18-dev \
+            libllvmspirvlib-18-dev spirv-tools libspirv-tools-dev
+          sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
       - name: Download Android NDK r26d
         run: |
@@ -66,9 +69,35 @@ jobs:
       - name: Clone FristOneRR Mesa kbase fork
         run: git clone --depth 1 https://github.com/FristOneRR-Admin/FristOneRR-Panvk-Source.git mesa-src
 
-      - name: Configure Mesa (Panfrost GL on kbase)
+      - name: Build host Mesa tools (mesa_clc, vtn_bindgen2, panfrost_compile)
         run: |
-          cat > android-ndk.txt <<'EOF'
+          cd mesa-src
+          meson setup hostbuild \
+            -Dbuildtype=release \
+            -Db_ndebug=true \
+            -Dbuild-tests=false \
+            -Denable-glcpp-tests=false \
+            -Dplatforms= \
+            -Dglx=disabled \
+            -Degl=disabled \
+            -Dgles1=disabled \
+            -Dgles2=disabled \
+            -Dgbm=disabled \
+            -Dgallium-drivers= \
+            -Dvulkan-drivers= \
+            -Dvideo-codecs= \
+            -Dllvm=enabled \
+            -Dmesa-clc=enabled \
+            -Dinstall-mesa-clc=true \
+            -Dprecomp-compiler=enabled \
+            -Dpanfrost-rust=false \
+            -Dtools=panfrost
+          ninja -C hostbuild -j "$(nproc)"
+          find hostbuild -type f -name mesa_clc -o -type f -name vtn_bindgen2 -o -type f -name panfrost_compile
+
+      - name: Configure Mesa (Panfrost GL on kbase, Android arm64)
+        run: |
+          cat > android-ndk.txt <<EOF
           [binaries]
           c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
           cpp = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++'
@@ -76,12 +105,18 @@ jobs:
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
           nm = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm'
           objcopy = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
+          mesa_clc = '$PWD/mesa-src/hostbuild/src/compiler/clc/mesa_clc'
+          vtn_bindgen2 = '$PWD/mesa-src/hostbuild/src/compiler/spirv/vtn_bindgen2'
+          panfrost_compile = '$PWD/mesa-src/hostbuild/src/panfrost/clc/panfrost_compile'
           [host_machine]
           system = 'linux'
           cpu_family = 'aarch64'
           cpu = 'armv8-a'
           endian = 'little'
+          [properties]
+          platform-sdk-version = '28'
           EOF
+          echo "$PWD/mesa-src/hostbuild/src/compiler/clc:$PWD/mesa-src/hostbuild/src/compiler/spirv:$PWD/mesa-src/hostbuild/src/panfrost/clc" >> "$GITHUB_PATH"
           cd mesa-src
           meson setup build \
             --cross-file ../android-ndk.txt \
@@ -96,13 +131,15 @@ jobs:
             -Degl=enabled \
             -Dopengl=true \
             -Dllvm=disabled \
+            -Dmesa-clc=system \
+            -Dprecomp-compiler=system \
             -Dandroid-stub=true \
             -Dbuild-tests=false \
             -Dbuildtype=release \
             -Db_ndebug=true
 
       - name: Compile Panfrost kbase
-        run: ninja -C mesa-src/build -j2
+        run: ninja -C mesa-src/build -j "$(nproc)"
 
       - name: Package Panfrost GL kbase
         run: |
