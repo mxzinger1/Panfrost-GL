@@ -17,22 +17,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
+            python3-packaging python3-setuptools \
             pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip \
-            cmake llvm-18-dev libclang-cpp18-dev libclang-18-dev libclc-18-dev \
+            llvm-18-dev libclang-cpp18-dev libclang-18-dev libclc-18-dev \
             libllvmspirvlib-18-dev spirv-tools
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
-
-      - name: Build SPIRV-Tools from source
-        run: |
-          git clone --depth 1 -b vulkan-sdk-1.4.304.1 https://github.com/KhronosGroup/SPIRV-Headers.git /opt/spirv-headers
-          git clone --depth 1 -b vulkan-sdk-1.4.304.1 https://github.com/KhronosGroup/SPIRV-Tools.git /opt/spirv-tools
-          cd /opt/spirv-tools
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPIRV_SKIP_TESTS=ON \
-            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/usr/local
-          cmake --build build -j "$(nproc)"
-          sudo cmake --install build
-          sudo ldconfig
+          pkg-config --modversion SPIRV-Tools
 
       - name: Download Android NDK r26d
         run: |
@@ -46,7 +37,7 @@ jobs:
       - name: Build host Mesa tools (mesa_clc, vtn_bindgen2, panfrost_compile)
         run: |
           cd mesa-src
-          meson setup hostbuild \
+          if ! meson setup hostbuild \
             -Dbuildtype=release \
             -Db_ndebug=true \
             -Dbuild-tests=false \
@@ -65,7 +56,10 @@ jobs:
             -Dinstall-mesa-clc=true \
             -Dprecomp-compiler=enabled \
             -Dpanfrost-rust=false \
-            -Dtools=panfrost
+            -Dtools=panfrost 2>&1 | tee hostsetup.log; then
+            tail -n 30 hostsetup.log
+            exit 1
+          fi
           ninja -C hostbuild -j "$(nproc)"
           find hostbuild -type f -name mesa_clc -o -type f -name vtn_bindgen2 -o -type f -name panfrost_compile
 
@@ -92,7 +86,7 @@ jobs:
           EOF
           echo "$PWD/mesa-src/hostbuild/src/compiler/clc:$PWD/mesa-src/hostbuild/src/compiler/spirv:$PWD/mesa-src/hostbuild/src/panfrost/clc" >> "$GITHUB_PATH"
           cd mesa-src
-          meson setup build \
+          if ! meson setup build \
             --cross-file ../android-ndk.txt \
             -Dplatforms=android \
             -Dgallium-drivers=panfrost \
@@ -110,7 +104,10 @@ jobs:
             -Dandroid-stub=true \
             -Dbuild-tests=false \
             -Dbuildtype=release \
-            -Db_ndebug=true
+            -Db_ndebug=true 2>&1 | tee targetsetup.log; then
+            tail -n 30 targetsetup.log
+            exit 1
+          fi
 
       - name: Compile Panfrost kbase
         run: ninja -C mesa-src/build -j "$(nproc)"
