@@ -36,8 +36,10 @@ jobs:
 
       - name: Build host Mesa tools (mesa_clc, vtn_bindgen2, panfrost_compile)
         run: |
+          set -o pipefail
           cd mesa-src
-          if ! meson setup hostbuild \
+          FAIL=0
+          meson setup hostbuild \
             -Dbuildtype=release \
             -Db_ndebug=true \
             -Dbuild-tests=false \
@@ -56,8 +58,9 @@ jobs:
             -Dinstall-mesa-clc=true \
             -Dprecomp-compiler=enabled \
             -Dpanfrost-rust=false \
-            -Dtools=panfrost 2>&1 | tee hostsetup.log; then
-            tail -n 30 hostsetup.log
+            -Dtools=panfrost 2>&1 | tee hostsetup.log || FAIL=1
+          if [ "$FAIL" = 1 ]; then
+            tail -n 12 hostsetup.log | sed 's/^/::error::/'
             exit 1
           fi
           ninja -C hostbuild -j "$(nproc)"
@@ -65,6 +68,7 @@ jobs:
 
       - name: Configure Mesa (Panfrost GL on kbase, Android arm64)
         run: |
+          set -o pipefail
           cat > android-ndk.txt <<EOF
           [binaries]
           c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
@@ -86,7 +90,8 @@ jobs:
           EOF
           echo "$PWD/mesa-src/hostbuild/src/compiler/clc:$PWD/mesa-src/hostbuild/src/compiler/spirv:$PWD/mesa-src/hostbuild/src/panfrost/clc" >> "$GITHUB_PATH"
           cd mesa-src
-          if ! meson setup build \
+          FAIL=0
+          meson setup build \
             --cross-file ../android-ndk.txt \
             -Dplatforms=android \
             -Dgallium-drivers=panfrost \
@@ -104,8 +109,9 @@ jobs:
             -Dandroid-stub=true \
             -Dbuild-tests=false \
             -Dbuildtype=release \
-            -Db_ndebug=true 2>&1 | tee targetsetup.log; then
-            tail -n 30 targetsetup.log
+            -Db_ndebug=true 2>&1 | tee targetsetup.log || FAIL=1
+          if [ "$FAIL" = 1 ]; then
+            tail -n 12 targetsetup.log | sed 's/^/::error::/'
             exit 1
           fi
 
