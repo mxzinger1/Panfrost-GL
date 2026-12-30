@@ -8,6 +8,8 @@ on:
         required: true
         default: 'v2'
         type: string
+  push:
+    branches: [ main ]
 
 permissions:
   contents: read
@@ -35,7 +37,7 @@ jobs:
           cp build/gladio/libgladio.so dist/libGL.so.1
           "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded dist/libGL.so.1
           python3 malidio/tools/check_exports.py dist/libGL.so.1
-          python3 malidio/tools/package_release.py --library dist/libGL.so.1 --version "Malidio ${{ inputs.gladio_version }}" --commit "$GITHUB_SHA" --package-version "${{ inputs.gladio_version }}" --output dist
+          python3 malidio/tools/package_release.py --library dist/libGL.so.1 --version "Malidio ${{ inputs.gladio_version || 'v2' }}" --commit "$GITHUB_SHA" --package-version "${{ inputs.gladio_version || 'v2' }}" --output dist
           (cd dist && sha256sum libGL.so.1 *.zip > SHA256SUMS)
       - name: Upload gladio artifact
         uses: actions/upload-artifact@v4
@@ -45,7 +47,7 @@ jobs:
           retention-days: 7
 
   panfrost:
-    name: Build Panfrost GL
+    name: Build Panfrost GL (Mesa 26.3.3)
     runs-on: ubuntu-22.04
     steps:
       - name: Install build dependencies
@@ -61,8 +63,8 @@ jobs:
           unzip -q ndk.zip -d /opt/
           sudo mv /opt/android-ndk-r26d /opt/ndk
 
-      - name: Clone Mesa 24.3
-        run: git clone --depth 1 --branch 24.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
+      - name: Clone Mesa 26.3.3
+        run: git clone --depth 1 --branch mesa-26.3.3 https://gitlab.freedesktop.org/mesa/mesa.git mesa-src
 
       - name: Configure Mesa (Panfrost GL)
         run: |
@@ -88,11 +90,9 @@ jobs:
             -Dvulkan-drivers= \
             -Dgles1=disabled \
             -Dgles2=enabled \
-            -Dopengl=true \
             -Dglx=disabled \
             -Degl=enabled \
             -Dllvm=disabled \
-            -Dshared-glapi=enabled \
             -Dandroid-stub=true \
             -Dbuildtype=release \
             -Db_ndebug=true
@@ -113,7 +113,7 @@ jobs:
           {
             "name": "Panfrost Pure OpenGL (Mali-G52)",
             "author": "MXZR",
-            "version": "Mesa 24.3-GL",
+            "version": "Mesa 26.3.3-GL",
             "driverVersion": "Panfrost Gallium",
             "minApi": 28,
             "libraryName": "libGL.so",
