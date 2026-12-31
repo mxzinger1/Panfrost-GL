@@ -152,6 +152,9 @@ s = p.read_text()
 marker = '#include "platform_android.h"\n'
 assert marker in s
 s = s.replace(marker, marker + '#include <vndk/hardware_buffer.h>\n', 1)
+# util/libsync.h supplies static inline sync helpers; the Android stub header
+# would clash with them, so do not include it here.
+s = s.replace('#include <sync/sync.h>\n', '', 1)
 
 marker = "static struct dri_image *\ndroid_create_image_from_native_buffer("
 assert marker in s
