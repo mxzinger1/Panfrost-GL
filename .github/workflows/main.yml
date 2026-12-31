@@ -205,6 +205,7 @@ jobs:
             -Dmesa-clc=system \
             -Dprecomp-compiler=system \
             -Dandroid-stub=true \
+            -Dtools= \
             -Dbuild-tests=false \
             -Dbuildtype=release \
             -Db_ndebug=true 2>&1 | tee targetsetup.log || FAIL=1
