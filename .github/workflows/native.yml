@@ -291,7 +291,7 @@ jobs:
               'schemaVersion': 1,
               'type': 'gladio',
               'name': 'Panfrost-GL',
-              'packageVersion': 'v8-native',
+              'packageVersion': 'v8',
               'driverVersion': '26.3.0-devel-kbase-r6-o3-native',
               'libraryName': 'libGL.so.1',
               'sha256': hashlib.sha256(data).hexdigest(),
