@@ -89,7 +89,7 @@ jobs:
           llvm-config --version
           pkg-config --modversion LLVMSPIRVLib
           cd mesa-src
-          sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled/' build.sh
+          sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true/' build.sh
           sed -i 's/-Dplatforms=android -Dplatform-sdk-version=31 -Dandroid-stub=true -Dandroid-strict=false/-Dplatforms= -Dandroid-stub=false/' build.sh
           sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
