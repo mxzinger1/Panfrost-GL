@@ -1,6 +1,7 @@
 /* ------------------------------------------------------------------ */
 /* Freeze diagnostics: watchdog + GL call tracing                     */
 /* ------------------------------------------------------------------ */
+#include <dirent.h>
 
 static uint64_t dbg_ns(void) {
     struct timespec ts;
@@ -15,6 +16,8 @@ static volatile uint64_t dbg_gl_ns;
 static volatile unsigned dbg_swaps;
 static volatile unsigned dbg_gl_calls;
 static volatile int dbg_started;
+static volatile uint64_t dbg_last_swap_ns;
+static volatile uint64_t dbg_last_dump_ns;
 
 static void dbg_set_stage(const char* stage) {
     dbg_stage = stage;
@@ -27,6 +30,40 @@ static void dbg_enter(const char* name) {
     dbg_gl_calls = dbg_gl_calls + 1;
 }
 
+static void dbg_read_file(const char* path, char* out, size_t cap) {
+    out[0] = 0;
+    FILE* f = fopen(path, "r");
+    if (!f) return;
+    if (fgets(out, (int)cap, f)) {
+        size_t n = strlen(out);
+        while (n && (out[n - 1] == '\n' || out[n - 1] == ' ')) out[--n] = 0;
+    }
+    fclose(f);
+}
+
+static void dbg_dump_threads(void) {
+    DIR* d = opendir("/proc/self/task");
+    if (!d) return;
+    struct dirent* e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char path[128], comm[64], stat[256], wchan[64], sysc[256];
+        snprintf(path, sizeof(path), "/proc/self/task/%s/comm", e->d_name);
+        dbg_read_file(path, comm, sizeof(comm));
+        snprintf(path, sizeof(path), "/proc/self/task/%s/stat", e->d_name);
+        dbg_read_file(path, stat, sizeof(stat));
+        char state = '?';
+        char* rp = strrchr(stat, ')');
+        if (rp && rp[1] == ' ') state = rp[2];
+        snprintf(path, sizeof(path), "/proc/self/task/%s/wchan", e->d_name);
+        dbg_read_file(path, wchan, sizeof(wchan));
+        snprintf(path, sizeof(path), "/proc/self/task/%s/syscall", e->d_name);
+        dbg_read_file(path, sysc, sizeof(sysc));
+        nlog("diag: thread %s state=%c comm=%s wchan=%s syscall=%s", e->d_name, state, comm, wchan, sysc);
+    }
+    closedir(d);
+}
+
 static void* dbg_watchdog(void* arg) {
     (void)arg;
     for (;;) {
@@ -37,9 +74,17 @@ static void* dbg_watchdog(void* arg) {
         const char* gl = (const char*)dbg_gl;
         uint64_t sta = dbg_stage_ns ? now - dbg_stage_ns : 0;
         uint64_t gla = dbg_gl_ns ? now - dbg_gl_ns : 0;
-        nlog("diag: swaps=%u gl_calls=%u stage=%s stage_ms=%llu last_gl=%s gl_ms=%llu",
+        uint64_t last = dbg_last_swap_ns;
+        uint64_t idle = last && now > last ? now - last : 0;
+        nlog("diag: swaps=%u gl_calls=%u stage=%s stage_ms=%llu last_gl=%s gl_ms=%llu idle_ms=%llu",
              dbg_swaps, dbg_gl_calls, stage, (unsigned long long)(sta / 1000000ull),
-             gl, (unsigned long long)(gla / 1000000ull));
+             gl, (unsigned long long)(gla / 1000000ull), (unsigned long long)(idle / 1000000ull));
+        if (dbg_swaps && idle > 4000000000ull && now - dbg_last_dump_ns > 9000000000ull) {
+            dbg_last_dump_ns = now;
+            nlog("diag: stall detected for %llu ms; thread dump follows",
+                 (unsigned long long)(idle / 1000000ull));
+            dbg_dump_threads();
+        }
     }
     return NULL;
 }

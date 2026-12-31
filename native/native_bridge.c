@@ -13,6 +13,12 @@ extern __GLXextFuncPtr dbg_orig_glXGetProcAddress(const GLubyte* procName);
 #undef glXGetProcAddress
 #undef glXGetProcAddressARB
 
+/* Winlator's default env turns Mesa's GL thread on. Our swap path calls Mesa
+ * directly for the blit and fence, so disable it before Mesa loads. */
+__attribute__((constructor)) static void native_bridge_no_glthread(void) {
+    setenv("mesa_glthread", "false", 1);
+}
+
 GD_PUBLIC void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     dbg_start();
     dbg_swaps = dbg_swaps + 1;
@@ -22,6 +28,7 @@ GD_PUBLIC void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     uint64_t ms = (dbg_ns() - start) / 1000000ull;
     if (ms > 300)
         nlog("diag: slow swap #%u took %llu ms", dbg_swaps, (unsigned long long)ms);
+    dbg_last_swap_ns = dbg_ns();
     dbg_set_stage("swap:idle");
 }
 
