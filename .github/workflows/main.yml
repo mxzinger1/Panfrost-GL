@@ -24,6 +24,19 @@ jobs:
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
+      - name: Add host liblog stub
+        run: |
+          cat > /tmp/log_stub.c <<'EOF'
+          #include <stdarg.h>
+          int __android_log_print(int prio, const char *tag, const char *fmt, ...) { return 0; }
+          void __android_log_assert(const char *cond, const char *tag, const char *fmt, ...) {}
+          int __android_log_write(int prio, const char *tag, const char *text) { return 0; }
+          EOF
+          cc -c /tmp/log_stub.c -o /tmp/log_stub.o
+          ar rcs /tmp/liblog.a /tmp/log_stub.o
+          sudo cp /tmp/liblog.a /usr/lib/x86_64-linux-gnu/liblog.a
+          ls -l /usr/lib/x86_64-linux-gnu/liblog.a
+
       - name: Restore SPIRV-Tools cache
         id: cache-spirv
         uses: actions/cache/restore@v4
@@ -39,7 +52,8 @@ jobs:
           cd /opt/spirv-tools
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
             -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF \
-            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install
+            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install \
+            -DBUILD_SHARED_LIBS=ON
           cmake --build build -j "$(nproc)"
           sudo cmake --install build
 
