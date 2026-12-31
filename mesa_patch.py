@@ -67,6 +67,8 @@ int hw_get_module(const char *id, const struct hw_module_t **module)
 }
 """,
 """#include <hardware/hardware.h>
+#include <vndk/window.h>
+#include <errno.h>
 
 extern "C" {
 
@@ -76,6 +78,50 @@ int hw_get_module(const char *id, const struct hw_module_t **module)
    if (module)
       *module = nullptr;
    return -1;
+}
+
+/* VNDK ANativeWindow hooks are not in the public NDK stub libraries.
+ * Gladio uses the AHardwareBuffer EGLImage path, so these are fallbacks. */
+int ANativeWindow_dequeueBuffer(ANativeWindow *window, ANativeWindowBuffer **buffer, int *fenceFd)
+{
+   (void)window; (void)buffer; (void)fenceFd;
+   return -ENOSYS;
+}
+
+int ANativeWindow_queueBuffer(ANativeWindow *window, ANativeWindowBuffer *buffer, int fenceFd)
+{
+   (void)window; (void)buffer; (void)fenceFd;
+   return -ENOSYS;
+}
+
+int ANativeWindow_cancelBuffer(ANativeWindow *window, ANativeWindowBuffer *buffer, int fenceFd)
+{
+   (void)window; (void)buffer; (void)fenceFd;
+   return -ENOSYS;
+}
+
+int ANativeWindow_setSwapInterval(ANativeWindow *window, int interval)
+{
+   (void)window; (void)interval;
+   return -ENOSYS;
+}
+
+int ANativeWindow_query(const ANativeWindow *window, ANativeWindowQuery query, int *value)
+{
+   (void)window; (void)query; (void)value;
+   return -ENOSYS;
+}
+
+int ANativeWindow_setSharedBufferMode(ANativeWindow *window, bool sharedBufferMode)
+{
+   (void)window; (void)sharedBufferMode;
+   return -ENOSYS;
+}
+
+int ANativeWindow_setUsage(ANativeWindow *window, uint64_t usage)
+{
+   (void)window; (void)usage;
+   return -ENOSYS;
 }
 
 }
