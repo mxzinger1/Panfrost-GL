@@ -24,9 +24,9 @@ jobs:
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
-      - name: Cache SPIRV-Tools
+      - name: Restore SPIRV-Tools cache
         id: cache-spirv
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /opt/spirv-install
           key: spirv-tools-1.4.321.0-${{ runner.os }}
@@ -43,10 +43,16 @@ jobs:
           cmake --build build -j "$(nproc)"
           sudo cmake --install build
 
+      - name: Save SPIRV-Tools cache
+        if: steps.cache-spirv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/spirv-install
+          key: spirv-tools-1.4.321.0-${{ runner.os }}
+
       - name: Use the newer SPIRV-Tools
         run: |
           set -x
-          ls /opt/spirv-install
           PC=$(find /opt/spirv-install -name 'SPIRV-Tools.pc' | head -n 1)
           echo "PC=$PC"
           if [ -z "$PC" ]; then
@@ -56,11 +62,13 @@ jobs:
           fi
           PC_DIR=$(dirname "$PC")
           LIB_DIR=$(dirname "$PC_DIR")
+          PREFIX=$(dirname "$LIB_DIR")
+          export PKG_CONFIG_PATH="$PC_DIR:${PKG_CONFIG_PATH}"
+          export LD_LIBRARY_PATH="$LIB_DIR:${LD_LIBRARY_PATH}"
           echo "PKG_CONFIG_PATH=$PC_DIR:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$LIB_DIR:${LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
-          echo "SPIRV_PREFIX=$(dirname "$LIB_DIR")" >> "$GITHUB_ENV"
           pkg-config --modversion SPIRV-Tools
-          grep -n SetAllowPtrTypeMismatch "$(dirname "$LIB_DIR")/include/spirv-tools/linker.hpp" | head -n 3
+          grep -n SetAllowPtrTypeMismatch "$PREFIX/include/spirv-tools/linker.hpp" | head -n 3
 
       - name: Download Android NDK r26d
         run: |
