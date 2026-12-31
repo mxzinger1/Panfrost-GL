@@ -12,6 +12,8 @@ jobs:
   panfrost:
     name: Build Panfrost GL kbase (own source build)
     runs-on: ubuntu-24.04
+    env:
+      PKG_CONFIG_PATH: /usr/lib/llvm-18/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig
     steps:
       - name: Install build dependencies
         run: |
@@ -40,9 +42,21 @@ jobs:
 
       - name: Build Panfrost kbase Mesa libs
         run: |
+          set -o pipefail
+          ls /opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang
+          llvm-config --version
+          pkg-config --modversion LLVMSPIRVLib
           cd mesa-src
-          CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk
+          CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
           ls -l build-android/stripped dist
+
+      - name: Upload Mesa build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesa-build-log
+          path: mesa-src/build.log
+          retention-days: 1
 
       - name: Build Ludashi libGL.so.1 with embedded Panfrost
         run: |
