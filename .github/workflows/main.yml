@@ -10,224 +10,14 @@ permissions:
 
 jobs:
   panfrost:
-    name: Build Panfrost GL kbase (Mesa fork)
+    name: Build Panfrost GL kbase (Malidio Gladio package)
     runs-on: ubuntu-24.04
     steps:
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
-            python3-packaging python3-setuptools \
-            pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip xz-utils \
-            cmake clang-18 lld-18 llvm-18-dev libclang-cpp18-dev libclang-18-dev \
-            libclc-18-dev libllvmspirvlib-18-dev
-          sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
-          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
-
-      - name: Add host liblog stub
-        run: |
-          cat > /tmp/log_stub.c <<'EOF'
-          #include <stdarg.h>
-          int __android_log_print(int prio, const char *tag, const char *fmt, ...) { return 0; }
-          void __android_log_assert(const char *cond, const char *tag, const char *fmt, ...) {}
-          int __android_log_write(int prio, const char *tag, const char *text) { return 0; }
-          EOF
-          cc -c /tmp/log_stub.c -o /tmp/log_stub.o
-          ar rcs /tmp/liblog.a /tmp/log_stub.o
-          sudo cp /tmp/liblog.a /usr/lib/x86_64-linux-gnu/liblog.a
-          ls -l /usr/lib/x86_64-linux-gnu/liblog.a
-
-      - name: Restore SPIRV-Tools cache
-        id: cache-spirv
-        uses: actions/cache/restore@v4
-        with:
-          path: /opt/spirv-install
-          key: spirv-tools-1.4.321.0-${{ runner.os }}
-
-      - name: Build SPIRV-Tools from source
-        if: steps.cache-spirv.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Headers.git /opt/spirv-headers
-          git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Tools.git /opt/spirv-tools
-          cd /opt/spirv-tools
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF \
-            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install
-          cmake --build build -j "$(nproc)"
-          sudo cmake --install build
-
-      - name: Save SPIRV-Tools cache
-        if: steps.cache-spirv.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: /opt/spirv-install
-          key: spirv-tools-1.4.321.0-${{ runner.os }}
-
-      - name: Use the newer SPIRV-Tools
-        run: |
-          PC=$(find /opt/spirv-install -name 'SPIRV-Tools.pc' | head -n 1)
-          if [ -z "$PC" ]; then
-            echo "::error::SPIRV-Tools.pc not found in /opt/spirv-install"
-            exit 1
-          fi
-          PC_DIR=$(dirname "$PC")
-          LIB_DIR=$(dirname "$PC_DIR")
-          PREFIX=$(dirname "$LIB_DIR")
-          export PKG_CONFIG_PATH="$PC_DIR:${PKG_CONFIG_PATH}"
-          export LD_LIBRARY_PATH="$LIB_DIR:${LD_LIBRARY_PATH}"
-          echo "PKG_CONFIG_PATH=$PC_DIR:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$LIB_DIR:${LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
-          pkg-config --modversion SPIRV-Tools
-          grep -n SetAllowPtrTypeMismatch "$PREFIX/include/spirv-tools/linker.hpp" | head -n 3
-
       - name: Download Android NDK r28c
         run: |
           curl -L https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o ndk.zip
           unzip -q ndk.zip -d /opt/
           sudo mv /opt/android-ndk-r28c /opt/ndk
-
-      - name: Build libdrm for Android arm64
-        run: |
-          curl -L https://dri.freedesktop.org/libdrm/libdrm-2.4.133.tar.xz -o libdrm.tar.xz
-          tar -xf libdrm.tar.xz
-          cat > libdrm-cross.txt <<'EOF'
-          [binaries]
-          c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
-          ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
-          strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
-          pkgconfig = '/usr/bin/pkg-config'
-          [host_machine]
-          system = 'android'
-          cpu_family = 'aarch64'
-          cpu = 'armv8-a'
-          endian = 'little'
-          [properties]
-          platform-sdk-version = '28'
-          EOF
-          meson setup libdrm-build libdrm-2.4.133 \
-            --cross-file libdrm-cross.txt \
-            --prefix=/opt/deps \
-            --libdir=lib \
-            -Dbuildtype=release \
-            -Dtests=false \
-            -Dman-pages=disabled \
-            -Dvc4=disabled -Dfreedreno=disabled -Detnaviv=disabled \
-            -Dintel=disabled -Damdgpu=disabled -Dradeon=disabled \
-            -Dnouveau=disabled -Dvmwgfx=disabled
-          ninja -C libdrm-build -j "$(nproc)"
-          sudo ninja -C libdrm-build install
-          ls /opt/deps/lib/pkgconfig
-
-      - name: Clone FristOneRR Mesa kbase fork
-        run: git clone --depth 1 https://github.com/FristOneRR-Admin/FristOneRR-Panvk-Source.git mesa-src
-
-      - name: Build host Mesa tools (mesa_clc, vtn_bindgen2, panfrost_compile)
-        run: |
-          set -o pipefail
-          cd mesa-src
-          FAIL=0
-          CC=clang-18 CXX=clang++-18 meson setup hostbuild \
-            -Dbuildtype=plain \
-            -Doptimization=1 \
-            -Db_ndebug=true \
-            -Dbuild-tests=false \
-            -Denable-glcpp-tests=false \
-            -Dplatforms= \
-            -Dglx=disabled \
-            -Degl=disabled \
-            -Dgles1=disabled \
-            -Dgles2=disabled \
-            -Dgbm=disabled \
-            -Dgallium-drivers= \
-            -Dvulkan-drivers= \
-            -Dvideo-codecs= \
-            -Dllvm=enabled \
-            -Dmesa-clc=enabled \
-            -Dinstall-mesa-clc=true \
-            -Dprecomp-compiler=enabled \
-            -Dpanfrost-rust=false \
-            -Dtools=panfrost 2>&1 | tee hostsetup.log || FAIL=1
-          if [ "$FAIL" = 1 ]; then
-            grep -n -i -E 'error|undefined reference|cannot find|not found' hostsetup.log | tail -n 8 | sed 's/^/::error::/'
-            tail -n 3 hostsetup.log | sed 's/^/::error::/'
-            exit 1
-          fi
-          ninja -C hostbuild -j "$(nproc)" 2>&1 | tee hostbuild.log || FAIL=1
-          if [ "$FAIL" = 1 ]; then
-            grep -n -i -E 'error|undefined reference|cannot find|ld:' hostbuild.log | tail -n 8 | sed 's/^/::error::/'
-            tail -n 3 hostbuild.log | sed 's/^/::error::/'
-            exit 1
-          fi
-          find hostbuild -type f -name mesa_clc -o -type f -name vtn_bindgen2 -o -type f -name panfrost_compile
-
-      - name: Configure Mesa (Panfrost GL on kbase, Android arm64)
-        run: |
-          set -o pipefail
-          HOSTB="$PWD/mesa-src/hostbuild"
-          export PATH="$HOSTB/src/compiler/clc:$HOSTB/src/compiler/spirv:$HOSTB/src/panfrost/clc:$PATH"
-          which mesa_clc vtn_bindgen2 panfrost_compile
-          cat > android-ndk.txt <<EOF
-          [binaries]
-          c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
-          cpp = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++'
-          ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
-          strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
-          nm = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm'
-          objcopy = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
-          pkgconfig = '/usr/bin/pkg-config'
-          [host_machine]
-          system = 'android'
-          cpu_family = 'aarch64'
-          cpu = 'armv8-a'
-          endian = 'little'
-          [properties]
-          platform-sdk-version = '28'
-          pkg_config_libdir = '/opt/deps/lib/pkgconfig:/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/pkgconfig'
-          EOF
-          echo "$HOSTB/src/compiler/clc:$HOSTB/src/compiler/spirv:$HOSTB/src/panfrost/clc" >> "$GITHUB_PATH"
-          cd mesa-src
-          FAIL=0
-          unset PKG_CONFIG_PATH
-          meson setup build \
-            --cross-file ../android-ndk.txt \
-            -Dplatforms=android \
-            -Dgallium-drivers=panfrost \
-            -Dpanfrost-kmds=kbase,panthor \
-            -Dpanfrost-rust=false \
-            -Dvulkan-drivers= \
-            -Dgles1=disabled \
-            -Dgles2=enabled \
-            -Dglx=disabled \
-            -Degl=enabled \
-            -Dgbm=disabled \
-            -Dopengl=true \
-            -Dllvm=disabled \
-            -Dspirv-tools=disabled \
-            -Dmesa-clc=system \
-            -Dprecomp-compiler=system \
-            -Dandroid-stub=true \
-            -Dtools= \
-            -Dbuild-tests=false \
-            -Dbuildtype=plain \
-            -Doptimization=2 \
-            -Db_ndebug=true 2>&1 | tee targetsetup.log || FAIL=1
-          if [ "$FAIL" = 1 ]; then
-            grep -n -i -E 'error|undefined reference|cannot find|not found' targetsetup.log | tail -n 8 | sed 's/^/::error::/'
-            tail -n 3 targetsetup.log | sed 's/^/::error::/'
-            exit 1
-          fi
-
-      - name: Compile Panfrost kbase
-        run: |
-          set -o pipefail
-          unset PKG_CONFIG_PATH
-          FAIL=0
-          ninja -C mesa-src/build -j "$(nproc)" 2>&1 | tee targetbuild.log || FAIL=1
-          if [ "$FAIL" = 1 ]; then
-            grep -n -i -E 'FAILED:|error|undefined reference|cannot find|ld:' targetbuild.log | tail -n 8 | sed 's/^/::error::/'
-            tail -n 3 targetbuild.log | sed 's/^/::error::/'
-            exit 1
-          fi
 
       - name: Clone Malidio for the Gladio bridge
         run: git clone --depth 1 https://github.com/mxzinger1/Malidio.git malidio-src
@@ -235,22 +25,20 @@ jobs:
       - name: Build Ludashi libGL.so.1 with embedded Panfrost
         run: |
           set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.c -o puff.c
+          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.h -o puff.h
+          curl -fL --retry 3 -o kbase.zip "https://github.com/kawanakaiku/mesa-panfrost-kbase/releases/download/v27.0.0-kbase37/mesa-panfrost-kbase-27.0.0-kbase37-arm64.zip"
+          unzip -q kbase.zip
+          KB=mesa-panfrost-kbase-27.0.0-kbase37
           mkdir -p bundle
-          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libEGL*.so*' -print -quit)" bundle/egl.raw
-          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libGLESv2*.so*' -print -quit)" bundle/gles.raw
-          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libgallium_dri.so' -print -quit)" bundle/dri.raw
-          DRM=$(find /opt/deps/lib -maxdepth 1 \( -type f -o -type l \) -name 'libdrm.so*' -print -quit)
-          test -n "$DRM"
-          cp -L "$DRM" bundle/drm.raw
-          CXX=$(find /opt/ndk -path '*aarch64-linux-android*' \( -type f -o -type l \) -name 'libc++_shared.so' -print -quit)
-          test -n "$CXX"
-          cp -L "$CXX" bundle/cxx.raw
+          cp "$KB/libEGL_panfrost.so" bundle/egl.raw
+          cp "$KB/libgallium_panfrost.so" bundle/dri.raw
           STRIP0=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
           for raw in bundle/*.raw; do "$STRIP0" --strip-unneeded "$raw"; done
           python3 - <<'PY'
           import struct, zlib
           from pathlib import Path
-          for name in ['egl','gles','dri','drm','cxx']:
+          for name in ['egl','dri']:
               p = Path('bundle') / (name + '.raw')
               data = p.read_bytes()
               co = zlib.compressobj(9, zlib.DEFLATED, -15)
@@ -259,7 +47,7 @@ jobs:
               p.unlink()
           PY
           OBJCOPY=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy
-          (cd bundle && for f in egl gles dri drm cxx; do
+          (cd bundle && for f in egl dri; do
             "$OBJCOPY" --input-target=binary --output-target=elf64-littleaarch64 --binary-architecture=aarch64 \
               --rename-section .data=.rodata,alloc,load,readonly,data,contents "$f.bin" "$f.o"
             rm "$f.bin"
@@ -269,78 +57,138 @@ jobs:
           #include <stddef.h>
           #include <stdint.h>
           #include "puff.h"
+          #include <android/dlext.h>
+          #include <android/log.h>
           #include <dlfcn.h>
           #include <fcntl.h>
-          #include <limits.h>
-          #include <stdio.h>
           #include <stdlib.h>
           #include <string.h>
-          #include <sys/stat.h>
+          #include <sys/syscall.h>
           #include <unistd.h>
 
           extern const unsigned char _binary_egl_bin_start[], _binary_egl_bin_end[];
-          extern const unsigned char _binary_gles_bin_start[], _binary_gles_bin_end[];
           extern const unsigned char _binary_dri_bin_start[], _binary_dri_bin_end[];
-          extern const unsigned char _binary_drm_bin_start[], _binary_drm_bin_end[];
-          extern const unsigned char _binary_cxx_bin_start[], _binary_cxx_bin_end[];
 
-          static int write_blob(const char* dir, const char* name,
-                                const unsigned char* start, const unsigned char* end) {
-              char path[PATH_MAX], tmp[PATH_MAX];
+          static void* g_panfrost_egl;
+          static void* g_panfrost_gles;
+          static int g_loaded;
+          static int g_fds[2];
+          static int g_fd_count;
+
+          #ifndef __NR_memfd_create
+          #define __NR_memfd_create 279
+          #endif
+
+          static void log_error(const char* what, const char* detail) {
+              __android_log_print(ANDROID_LOG_WARN, "PanfrostBridge", "%s: %s", what, detail ? detail : "unknown");
+          }
+
+          static unsigned char* decompress_blob(const char* name, const unsigned char* start, const unsigned char* end, size_t* out_size) {
               size_t csize = (size_t)(end - start);
-              if (csize < 8) return 0;
-              uint64_t out_size = 0;
-              for (int i = 0; i < 8; i++) out_size |= (uint64_t)start[i] << (8 * i);
-              if (out_size > (uint64_t)64 * 1024 * 1024) return 0;
-              if (snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path)) return 0;
-              struct stat st;
-              if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size == out_size) return 1;
-              if (snprintf(tmp, sizeof(tmp), "%s/.%s.%ld.tmp", dir, name, (long)getpid()) >= (int)sizeof(tmp)) return 0;
-              unsigned char* out = (unsigned char*)malloc((size_t)out_size + 1);
-              if (!out) return 0;
-              unsigned long destlen = (unsigned long)out_size;
+              if (csize < 8) { log_error(name, "blob too small"); return NULL; }
+              uint64_t size = 0;
+              for (int i = 0; i < 8; i++) size |= (uint64_t)start[i] << (8 * i);
+              if (size == 0 || size > (uint64_t)64 * 1024 * 1024) { log_error(name, "bad size"); return NULL; }
+              unsigned char* out = (unsigned char*)malloc((size_t)size);
+              if (!out) { log_error(name, "out of memory"); return NULL; }
+              unsigned long destlen = (unsigned long)size;
               unsigned long sourcelen = (unsigned long)(csize - 8);
-              if (puff(out, &destlen, start + 8, &sourcelen) != 0 || destlen != (unsigned long)out_size) { free(out); return 0; }
-              int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-              if (fd < 0) { free(out); return 0; }
+              if (puff(out, &destlen, start + 8, &sourcelen) != 0 || destlen != (unsigned long)size) {
+                  log_error(name, "decompress failed"); free(out); return NULL;
+              }
+              *out_size = (size_t)size;
+              return out;
+          }
+
+          static int write_at(int fd, const unsigned char* data, size_t len) {
               size_t done = 0;
-              while (done < (size_t)out_size) {
-                  ssize_t n = write(fd, out + done, (size_t)out_size - done);
-                  if (n <= 0) { close(fd); unlink(tmp); free(out); return 0; }
+              while (done < len) {
+                  ssize_t n = pwrite(fd, data + done, len - done, (off_t)done);
+                  if (n <= 0) return 0;
                   done += (size_t)n;
               }
-              close(fd);
-              free(out);
-              if (rename(tmp, path) != 0) { unlink(tmp); return 0; }
               return 1;
           }
 
+          static void* load_blob(const char* name, const unsigned char* start, const unsigned char* end) {
+              size_t size = 0;
+              unsigned char* data = decompress_blob(name, start, end, &size);
+              if (!data) return NULL;
+              int fd = (int)syscall(__NR_memfd_create, name, 0);
+              if (fd < 0) { log_error(name, "memfd_create failed"); free(data); return NULL; }
+              if (ftruncate(fd, (off_t)size) != 0 || !write_at(fd, data, size)) {
+                  log_error(name, "write failed"); close(fd); free(data); return NULL;
+              }
+              free(data);
+              lseek(fd, 0, SEEK_SET);
+              struct android_dlextinfo ext;
+              memset(&ext, 0, sizeof(ext));
+              ext.flags = ANDROID_DLEXT_USE_LIBRARY_FD;
+              ext.library_fd = fd;
+              void* handle = android_dlopen_ext(name, RTLD_NOW | RTLD_LOCAL, &ext);
+              if (!handle) {
+                  log_error(name, dlerror());
+                  close(fd);
+                  return NULL;
+              }
+              if (g_fd_count < (int)(sizeof(g_fds) / sizeof(g_fds[0]))) g_fds[g_fd_count++] = fd;
+              else close(fd);
+              return handle;
+          }
+
+          static void ensure_loaded(void) {
+              if (g_loaded) return;
+              g_loaded = 1;
+              setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0);
+              setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
+              setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
+              g_panfrost_gles = load_blob("libgallium_panfrost.so", _binary_dri_bin_start, _binary_dri_bin_end);
+              g_panfrost_egl = load_blob("libEGL_panfrost.so", _binary_egl_bin_start, _binary_egl_bin_end);
+          }
+
+          __attribute__((visibility("default"))) void* gd_panfrost_egl(void) {
+              ensure_loaded();
+              return g_panfrost_egl;
+          }
+
+          __attribute__((visibility("default"))) void* gd_panfrost_gles(void) {
+              ensure_loaded();
+              return g_panfrost_gles;
+          }
+
           __attribute__((constructor))
-          static void gd_panfrost_unpack(void) {
-              Dl_info info;
-              if (!dladdr((void*)&gd_panfrost_unpack, &info) || !info.dli_fname) return;
-              const char* slash = strrchr(info.dli_fname, '/');
-              if (!slash) return;
-              size_t dir_len = (size_t)(slash - info.dli_fname);
-              if (dir_len == 0 || dir_len >= PATH_MAX) return;
-              char dir[PATH_MAX];
-              memcpy(dir, info.dli_fname, dir_len);
-              dir[dir_len] = '\0';
-              int ok = 1;
-              ok &= write_blob(dir, "libEGL_panfrost.so", _binary_egl_bin_start, _binary_egl_bin_end);
-              ok &= write_blob(dir, "libGLESv2_panfrost.so", _binary_gles_bin_start, _binary_gles_bin_end);
-              ok &= write_blob(dir, "libgallium_dri.so", _binary_dri_bin_start, _binary_dri_bin_end);
-              ok &= write_blob(dir, "libdrm.so", _binary_drm_bin_start, _binary_drm_bin_end);
-              ok &= write_blob(dir, "libc++_shared.so", _binary_cxx_bin_start, _binary_cxx_bin_end);
-              if (ok) setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0);
+          static void gd_panfrost_init(void) {
+              setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0);
+              setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
+              setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
           }
           EOF
-          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.c -o puff.c
-          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.h -o puff.h
           CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
           "$CC" -fPIC -O2 -fvisibility=hidden -c puff.c -o puff.o
           "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
-          LINKS="$PWD/panfrost_bundle.o $PWD/puff.o $PWD/bundle/egl.o $PWD/bundle/gles.o $PWD/bundle/dri.o $PWD/bundle/drm.o $PWD/bundle/cxx.o"
+          LINKS="$PWD/panfrost_bundle.o $PWD/puff.o $PWD/bundle/egl.o $PWD/bundle/dri.o"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('malidio-src/src/direct_runtime.c')
+          s = p.read_text()
+          old = 'extern void gd_dsa_materialize(unsigned keep);\n'
+          new = ('extern void gd_dsa_materialize(unsigned keep);\n'
+                 '#ifdef __ANDROID__\n'
+                 'extern void* gd_panfrost_egl(void) __attribute__((weak));\n'
+                 'extern void* gd_panfrost_gles(void) __attribute__((weak));\n'
+                 '#endif\n')
+          assert old in s
+          s = s.replace(old, new, 1)
+          old = '    const char* path = getenv("GLADIO_EGL_LIBRARY");\n#ifdef __ANDROID__\n    if (!egl_library && (!path || !path[0])) path = local_library(egl_local_names, egl_local_path, sizeof(egl_local_path));\n#endif\n'
+          new = '    const char* path = getenv("GLADIO_EGL_LIBRARY");\n#ifdef __ANDROID__\n    if (!egl_library && (!path || !path[0]) && gd_panfrost_egl) { egl_library = gd_panfrost_egl(); if (egl_library) setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0); }\n    if (!egl_library && (!path || !path[0])) path = local_library(egl_local_names, egl_local_path, sizeof(egl_local_path));\n#endif\n'
+          assert old in s
+          s = s.replace(old, new, 1)
+          old = '    path = getenv("GLADIO_GLES_LIBRARY");\n#ifdef __ANDROID__\n    if (!gles_library && (!path || !path[0])) path = local_library(gles_local_names, gles_local_path, sizeof(gles_local_path));\n#endif\n'
+          new = '    path = getenv("GLADIO_GLES_LIBRARY");\n#ifdef __ANDROID__\n    if (!gles_library && (!path || !path[0]) && gd_panfrost_gles) { gles_library = gd_panfrost_gles(); if (gles_library) setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0); }\n    if (!gles_library && (!path || !path[0])) path = local_library(gles_local_names, gles_local_path, sizeof(gles_local_path));\n#endif\n'
+          assert old in s
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          PY
           cmake -S malidio-src -B malidio-build \
             -DCMAKE_TOOLCHAIN_FILE=/opt/ndk/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
@@ -368,12 +216,12 @@ jobs:
               'schemaVersion': 1,
               'type': 'gladio',
               'name': 'Panfrost-GL',
-              'packageVersion': 'v1',
-              'driverVersion': '26.3.0-devel-kbase',
+              'packageVersion': 'v2',
+              'driverVersion': '27.0.0-kbase37',
               'libraryName': 'libGL.so.1',
               'sha256': hashlib.sha256(data).hexdigest(),
               'sourceCommit': os.environ['GITHUB_SHA'],
-              'description': 'Panfrost GL kbase with Malidio bridge by MXZR',
+              'description': 'Panfrost GL kbase (kbase37) with Malidio bridge by MXZR',
           }
           (out / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n')
           print('libGL.so.1 bytes:', len(data))
