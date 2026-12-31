@@ -2,7 +2,8 @@
 LOG = "/storage/emulated/0/winlator/panfrost_bridge.log"
 
 # Malidio runtime logging (clone is next to mesa-src)
-rp = root.parent / "malidio-src/src/direct_runtime.c"
+rp = root.resolve().parent / "malidio-src/src/direct_runtime.c"
+assert rp.exists(), f"Malidio runtime not found: {rp}"
 if rp.exists():
     rs = rp.read_text()
     rs = rs.replace("#include <unistd.h>\n", "#include <unistd.h>\n#include <stdio.h>\n#include <fcntl.h>\n", 1)
@@ -65,6 +66,7 @@ static void error(const char* fmt, ...) {
         error("No RGBA8/depth24/stencil8 GLES pbuffer config"); goto fail;
     }
 ''', '''    if (!host_ChooseConfig(candidate, attrs, &config, 1, &count) || count != 1) {
+        pf_log("runtime: eglChooseConfig failed err=0x%x count=%d", host_GetError(), count);
         error("No RGBA8/depth24/stencil8 GLES pbuffer config"); goto fail;
     }
     pf_log("runtime: eglChooseConfig count=%d", count);
@@ -77,6 +79,12 @@ static void error(const char* fmt, ...) {
                     '    PFNEGLQUERYSTRINGPROC query=(PFNEGLQUERYSTRINGPROC)dlsym(egl_library,"eglQueryString");\n', 1)
     rs = rs.replace('    display = candidate;\n    return 1;\n',
                     '    pf_log("runtime: EGL ready");\n    display = candidate;\n    return 1;\n', 1)
+    rs = rs.replace('GDTarget* gd_target_create(int width, int height, int native) {\n',
+                    'GDTarget* gd_target_create(int width, int height, int native) {\n'
+                    '    pf_log("runtime: target create enter %dx%d native=%d", width, height, native);\n', 1)
+    rs = rs.replace('        if (alloc_rc) goto fail;\n',
+                    '        pf_log("runtime: AHardwareBuffer_allocate rc=%d usage=0x%llx", alloc_rc, (unsigned long long)desc.usage);\n'
+                    '        if (alloc_rc) goto fail;\n', 1)
     rs = rs.replace('        if (!client_buffer || !create_image || !destroy_image) goto fail;\n',
                     '        if (!client_buffer || !create_image || !destroy_image) {\n'
                     '            pf_log("runtime: missing EGL AHB funcs client=%p create=%p destroy=%p", client_buffer, create_image, destroy_image);\n'
@@ -87,6 +95,24 @@ static void error(const char* fmt, ...) {
     rs = rs.replace('    t->next=targets; targets=t; goto out;\n',
                     '    pf_log("runtime: target %dx%d native=%d created", width, height, native);\n'
                     '    t->next=targets; targets=t; goto out;\n', 1)
+    rs = rs.replace('GDContext* gd_context_create(int width,int height,GDContext* shared) {\n',
+                    'GDContext* gd_context_create(int width,int height,GDContext* shared) {\n'
+                    '    pf_log("runtime: context create enter %dx%d shared=%p", width, height, (void*)shared);\n', 1)
+    rs = rs.replace('    c->egl=host_CreateContext(display,config,shared?shared->egl:EGL_NO_CONTEXT,attrs);\n    if(!c->egl)goto fail;\n',
+                    '    c->egl=host_CreateContext(display,config,shared?shared->egl:EGL_NO_CONTEXT,attrs);\n'
+                    '    pf_log("runtime: eglCreateContext=%p err=0x%x", (void*)c->egl, host_GetError());\n'
+                    '    if(!c->egl)goto fail;\n', 1)
+    rs = rs.replace('    c->surface=host_CreatePbufferSurface(display,config,size);\n',
+                    '    c->surface=host_CreatePbufferSurface(display,config,size);\n'
+                    '    pf_log("runtime: eglCreatePbufferSurface=%p err=0x%x", (void*)c->surface, host_GetError());\n', 1)
+    rs = rs.replace('    c->next=contexts;contexts=c;goto out;\n',
+                    '    pf_log("runtime: context created ok");\n'
+                    '    c->next=contexts;contexts=c;goto out;\n', 1)
+    rs = rs.replace('int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {\n',
+                    'int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {\n'
+                    '    pf_log("runtime: context bind c=%p draw=%p read=%p", (void*)c, (void*)draw, (void*)read);\n', 1)
+    rs = rs.replace('        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_host_capabilities(&c->renderer);if(c->renderer.profile.enabled)println("GladioPersistent enabled=%d supported=%d",c->renderer.persistentStreams,c->renderer.host.bufferStorage!=NULL);c->initialized=true;',
+                    '        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);pf_log("runtime: renderer initialized");detect_host_capabilities(&c->renderer);pf_log("runtime: host caps detected renderer=%s", glGetString(GL_RENDERER) ? (const char*)glGetString(GL_RENDERER) : "(null)");if(c->renderer.profile.enabled)println("GladioPersistent enabled=%d supported=%d",c->renderer.persistentStreams,c->renderer.host.bufferStorage!=NULL);c->initialized=true;', 1)
     rp.write_text(rs)
 
 # Mesa EGL android platform logging
