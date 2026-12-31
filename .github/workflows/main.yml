@@ -22,9 +22,36 @@ jobs:
             python3-packaging python3-setuptools \
             pkg-config ninja-build bison flex gettext build-essential zip xz-utils \
             cmake clang-18 lld-18 llvm-18-dev libclang-cpp18-dev libclang-18-dev \
-            libclc-18-dev libllvmspirvlib-18-dev spirv-tools spirv-tools-dev spirv-headers
+            libclc-18-dev libllvmspirvlib-18-dev
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+
+      - name: Build SPIRV-Tools from source
+        run: |
+          git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Headers.git /opt/spirv-headers
+          git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Tools.git /opt/spirv-tools
+          cd /opt/spirv-tools
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF \
+            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install
+          cmake --build build -j "$(nproc)"
+          sudo cmake --install build
+
+      - name: Use the newer SPIRV-Tools
+        run: |
+          PC=$(find /opt/spirv-install -name 'SPIRV-Tools.pc' | head -n 1)
+          if [ -z "$PC" ]; then
+            echo "::error::SPIRV-Tools.pc not found in /opt/spirv-install"
+            exit 1
+          fi
+          PC_DIR=$(dirname "$PC")
+          LIB_DIR=$(dirname "$PC_DIR")
+          PREFIX=$(dirname "$LIB_DIR")
+          export PKG_CONFIG_PATH="$PC_DIR:${PKG_CONFIG_PATH}"
+          export LD_LIBRARY_PATH="$LIB_DIR:${LD_LIBRARY_PATH}"
+          echo "PKG_CONFIG_PATH=$PC_DIR:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$LIB_DIR:${LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          pkg-config --modversion SPIRV-Tools
 
       - name: Download Android NDK r28c
         run: |
