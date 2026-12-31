@@ -22,7 +22,7 @@ jobs:
             python3-packaging python3-setuptools \
             pkg-config ninja-build bison flex gettext build-essential zip xz-utils \
             cmake clang-18 lld-18 llvm-18-dev libclang-cpp18-dev libclang-18-dev \
-            libclc-18-dev libllvmspirvlib-18-dev
+            libclc-18-dev libllvmspirvlib-18-dev spirv-tools spirv-tools-dev spirv-headers
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
