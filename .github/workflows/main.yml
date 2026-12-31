@@ -186,6 +186,7 @@ jobs:
           echo "$HOSTB/src/compiler/clc:$HOSTB/src/compiler/spirv:$HOSTB/src/panfrost/clc" >> "$GITHUB_PATH"
           cd mesa-src
           FAIL=0
+          unset PKG_CONFIG_PATH
           meson setup build \
             --cross-file ../android-ndk.txt \
             -Dplatforms=android \
@@ -200,6 +201,7 @@ jobs:
             -Dgbm=disabled \
             -Dopengl=true \
             -Dllvm=disabled \
+            -Dspirv-tools=disabled \
             -Dmesa-clc=system \
             -Dprecomp-compiler=system \
             -Dandroid-stub=true \
@@ -215,6 +217,7 @@ jobs:
       - name: Compile Panfrost kbase
         run: |
           set -o pipefail
+          unset PKG_CONFIG_PATH
           FAIL=0
           ninja -C mesa-src/build -j "$(nproc)" 2>&1 | tee targetbuild.log || FAIL=1
           if [ "$FAIL" = 1 ]; then
