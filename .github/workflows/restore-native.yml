@@ -1,0 +1,45 @@
+name: Restore native workflow
+
+on:
+  push:
+    paths:
+      - '.github/workflows/restore-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore native workflow and skip Malidio diagnostics
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git show 5b06e0c8bf848c427ebc939887b7f550fcbb3554:.github/workflows/native.yml > .github/workflows/native.yml
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.github/workflows/native.yml')
+          s = p.read_text()
+          old = '          python3 ../mesa_patch.py .\n'
+          new = '          if [ -f ../diag_patch.py ]; then mv ../diag_patch.py ../diag_patch.py.disabled; fi\n' + old
+          if old not in s:
+              raise SystemExit('mesa_patch call not found')
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          PY
+          git add .github/workflows/native.yml
+          git commit -m "Restore native workflow and skip Malidio-only diagnostics"
+          git push
+
+      - name: Start the native build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run native.yml --ref main
