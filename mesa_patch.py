@@ -311,3 +311,8 @@ s = s.replace("      AHardwareBuffer_release(\n         ANativeWindowBuffer_getH
               "      AHardwareBuffer_release((AHardwareBuffer *)loaderPrivate);", 1)
 p.write_text(s)
 print("patched", root)
+
+# Load optional diagnostics patch kept next to this script
+_diag = Path(__file__).with_name("diag_patch.py")
+if _diag.exists():
+    exec(compile(_diag.read_text(), str(_diag), "exec"), globals())
