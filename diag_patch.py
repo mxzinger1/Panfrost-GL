@@ -99,8 +99,11 @@ static void error(const char* fmt, ...) {
                     'GDContext* gd_context_create(int width,int height,GDContext* shared) {\n'
                     '    pf_log("runtime: context create enter %dx%d shared=%p", width, height, (void*)shared);\n', 1)
     rs = rs.replace('    c->egl=host_CreateContext(display,config,shared?shared->egl:EGL_NO_CONTEXT,attrs);\n    if(!c->egl)goto fail;\n',
-                    '    c->egl=host_CreateContext(display,config,shared?shared->egl:EGL_NO_CONTEXT,attrs);\n'
-                    '    pf_log("runtime: eglCreateContext=%p err=0x%x", (void*)c->egl, host_GetError());\n'
+                    '    for (EGLint minor = 2; minor >= 0 && !c->egl; minor--) {\n'
+                    '        attrs[3] = minor;\n'
+                    '        c->egl=host_CreateContext(display,config,shared?shared->egl:EGL_NO_CONTEXT,attrs);\n'
+                    '        pf_log("runtime: eglCreateContext %d.%d=%p err=0x%x", attrs[1], attrs[3], (void*)c->egl, host_GetError());\n'
+                    '    }\n'
                     '    if(!c->egl)goto fail;\n', 1)
     rs = rs.replace('    c->surface=host_CreatePbufferSurface(display,config,size);\n',
                     '    c->surface=host_CreatePbufferSurface(display,config,size);\n'
