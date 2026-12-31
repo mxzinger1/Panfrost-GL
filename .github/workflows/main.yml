@@ -74,6 +74,7 @@ jobs:
           llvm-config --version
           pkg-config --modversion LLVMSPIRVLib
           cd mesa-src
+          sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled/' build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
           ls -l build-android/stripped dist
 
