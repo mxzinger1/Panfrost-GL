@@ -52,12 +52,9 @@ jobs:
 
       - name: Use the newer SPIRV-Tools
         run: |
-          set -x
           PC=$(find /opt/spirv-install -name 'SPIRV-Tools.pc' | head -n 1)
-          echo "PC=$PC"
           if [ -z "$PC" ]; then
             echo "::error::SPIRV-Tools.pc not found in /opt/spirv-install"
-            find /opt/spirv-install -maxdepth 4 -type f | head -n 40
             exit 1
           fi
           PC_DIR=$(dirname "$PC")
@@ -108,7 +105,11 @@ jobs:
             tail -n 12 hostsetup.log | sed 's/^/::error::/'
             exit 1
           fi
-          ninja -C hostbuild -j "$(nproc)"
+          ninja -C hostbuild -j "$(nproc)" 2>&1 | tee hostbuild.log || FAIL=1
+          if [ "$FAIL" = 1 ]; then
+            tail -n 15 hostbuild.log | sed 's/^/::error::/'
+            exit 1
+          fi
           find hostbuild -type f -name mesa_clc -o -type f -name vtn_bindgen2 -o -type f -name panfrost_compile
 
       - name: Configure Mesa (Panfrost GL on kbase, Android arm64)
@@ -161,7 +162,14 @@ jobs:
           fi
 
       - name: Compile Panfrost kbase
-        run: ninja -C mesa-src/build -j "$(nproc)"
+        run: |
+          set -o pipefail
+          FAIL=0
+          ninja -C mesa-src/build -j "$(nproc)" 2>&1 | tee targetbuild.log || FAIL=1
+          if [ "$FAIL" = 1 ]; then
+            tail -n 15 targetbuild.log | sed 's/^/::error::/'
+            exit 1
+          fi
 
       - name: Package Panfrost GL kbase
         run: |
