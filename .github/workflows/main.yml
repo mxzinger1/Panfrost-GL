@@ -234,13 +234,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p bundle
-          cp -L "$(find mesa-src/build -name 'libEGL*.so*' -print -quit)" bundle/egl.bin
-          cp -L "$(find mesa-src/build -name 'libGLESv2*.so*' -print -quit)" bundle/gles.bin
-          cp -L "$(find mesa-src/build -name 'libgallium_dri.so' -print -quit)" bundle/dri.bin
-          DRM=$(find /opt/deps/lib -maxdepth 1 -name 'libdrm.so*' -print -quit)
+          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libEGL*.so*' -print -quit)" bundle/egl.bin
+          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libGLESv2*.so*' -print -quit)" bundle/gles.bin
+          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libgallium_dri.so' -print -quit)" bundle/dri.bin
+          DRM=$(find /opt/deps/lib -maxdepth 1 \( -type f -o -type l \) -name 'libdrm.so*' -print -quit)
           test -n "$DRM"
           cp -L "$DRM" bundle/drm.bin
-          CXX=$(find /opt/ndk -path '*aarch64-linux-android*' -name 'libc++_shared.so' -print -quit)
+          CXX=$(find /opt/ndk -path '*aarch64-linux-android*' \( -type f -o -type l \) -name 'libc++_shared.so' -print -quit)
           test -n "$CXX"
           cp -L "$CXX" bundle/cxx.bin
           OBJCOPY=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy
