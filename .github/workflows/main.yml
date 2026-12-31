@@ -102,12 +102,14 @@ jobs:
             -Dpanfrost-rust=false \
             -Dtools=panfrost 2>&1 | tee hostsetup.log || FAIL=1
           if [ "$FAIL" = 1 ]; then
-            tail -n 12 hostsetup.log | sed 's/^/::error::/'
+            grep -n -i -E 'error|undefined reference|cannot find|not found' hostsetup.log | tail -n 8 | sed 's/^/::error::/'
+            tail -n 3 hostsetup.log | sed 's/^/::error::/'
             exit 1
           fi
           ninja -C hostbuild -j "$(nproc)" 2>&1 | tee hostbuild.log || FAIL=1
           if [ "$FAIL" = 1 ]; then
-            tail -n 15 hostbuild.log | sed 's/^/::error::/'
+            grep -n -i -E 'error|undefined reference|cannot find|ld:' hostbuild.log | tail -n 8 | sed 's/^/::error::/'
+            tail -n 3 hostbuild.log | sed 's/^/::error::/'
             exit 1
           fi
           find hostbuild -type f -name mesa_clc -o -type f -name vtn_bindgen2 -o -type f -name panfrost_compile
@@ -157,7 +159,8 @@ jobs:
             -Dbuildtype=release \
             -Db_ndebug=true 2>&1 | tee targetsetup.log || FAIL=1
           if [ "$FAIL" = 1 ]; then
-            tail -n 12 targetsetup.log | sed 's/^/::error::/'
+            grep -n -i -E 'error|undefined reference|cannot find|not found' targetsetup.log | tail -n 8 | sed 's/^/::error::/'
+            tail -n 3 targetsetup.log | sed 's/^/::error::/'
             exit 1
           fi
 
@@ -167,7 +170,8 @@ jobs:
           FAIL=0
           ninja -C mesa-src/build -j "$(nproc)" 2>&1 | tee targetbuild.log || FAIL=1
           if [ "$FAIL" = 1 ]; then
-            tail -n 15 targetbuild.log | sed 's/^/::error::/'
+            grep -n -i -E 'error|undefined reference|cannot find|ld:' targetbuild.log | tail -n 8 | sed 's/^/::error::/'
+            tail -n 3 targetbuild.log | sed 's/^/::error::/'
             exit 1
           fi
 
