@@ -45,10 +45,22 @@ jobs:
 
       - name: Use the newer SPIRV-Tools
         run: |
-          echo "PKG_CONFIG_PATH=/opt/spirv-install/lib/pkgconfig:/opt/spirv-install/lib/x86_64-linux-gnu/pkgconfig:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=/opt/spirv-install/lib:/opt/spirv-install/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          set -x
+          ls /opt/spirv-install
+          PC=$(find /opt/spirv-install -name 'SPIRV-Tools.pc' | head -n 1)
+          echo "PC=$PC"
+          if [ -z "$PC" ]; then
+            echo "::error::SPIRV-Tools.pc not found in /opt/spirv-install"
+            find /opt/spirv-install -maxdepth 4 -type f | head -n 40
+            exit 1
+          fi
+          PC_DIR=$(dirname "$PC")
+          LIB_DIR=$(dirname "$PC_DIR")
+          echo "PKG_CONFIG_PATH=$PC_DIR:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$LIB_DIR:${LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "SPIRV_PREFIX=$(dirname "$LIB_DIR")" >> "$GITHUB_ENV"
           pkg-config --modversion SPIRV-Tools
-          grep -c SetAllowPtrTypeMismatch /opt/spirv-install/include/spirv-tools/linker.hpp
+          grep -n SetAllowPtrTypeMismatch "$(dirname "$LIB_DIR")/include/spirv-tools/linker.hpp" | head -n 3
 
       - name: Download Android NDK r26d
         run: |
