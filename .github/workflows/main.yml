@@ -191,7 +191,7 @@ jobs:
             --cross-file ../android-ndk.txt \
             -Dplatforms=android \
             -Dgallium-drivers=panfrost \
-            -Dpanfrost-kmds=kbase \
+            -Dpanfrost-kmds=kbase,panthor \
             -Dpanfrost-rust=false \
             -Dvulkan-drivers= \
             -Dgles1=disabled \
@@ -222,7 +222,7 @@ jobs:
           FAIL=0
           ninja -C mesa-src/build -j "$(nproc)" 2>&1 | tee targetbuild.log || FAIL=1
           if [ "$FAIL" = 1 ]; then
-            grep -n -i -E 'error|undefined reference|cannot find|ld:' targetbuild.log | tail -n 8 | sed 's/^/::error::/'
+            grep -n -i -E 'FAILED:|error|undefined reference|cannot find|ld:' targetbuild.log | tail -n 8 | sed 's/^/::error::/'
             tail -n 3 targetbuild.log | sed 's/^/::error::/'
             exit 1
           fi
