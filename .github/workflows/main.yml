@@ -227,44 +227,134 @@ jobs:
             exit 1
           fi
 
-      - name: Package Panfrost GL kbase
+      - name: Clone Malidio for the Gladio bridge
+        run: git clone --depth 1 https://github.com/mxzinger1/Malidio.git malidio-src
+
+      - name: Build Ludashi libGL.so.1 with embedded Panfrost
         run: |
-          mkdir -p output
-          find mesa-src/build -name 'libEGL*.so*' -exec cp -d {} output/ \;
-          find mesa-src/build -name 'libGLESv2*.so*' -exec cp -d {} output/ \;
-          find mesa-src/build -name 'libglapi*.so*' -exec cp -d {} output/ \;
-          find mesa-src/build -name 'panfrost_dri.so' -exec cp -d {} output/ \;
-          find mesa-src/build -name 'libgallium*.so*' -exec cp -d {} output/ \;
+          set -euo pipefail
+          mkdir -p bundle
+          cp -L "$(find mesa-src/build -name 'libEGL*.so*' -print -quit)" bundle/egl.bin
+          cp -L "$(find mesa-src/build -name 'libGLESv2*.so*' -print -quit)" bundle/gles.bin
+          cp -L "$(find mesa-src/build -name 'libgallium_dri.so' -print -quit)" bundle/dri.bin
+          DRM=$(find /opt/deps/lib -maxdepth 1 -name 'libdrm.so*' -print -quit)
+          test -n "$DRM"
+          cp -L "$DRM" bundle/drm.bin
+          CXX=$(find /opt/ndk -path '*aarch64-linux-android*' -name 'libc++_shared.so' -print -quit)
+          test -n "$CXX"
+          cp -L "$CXX" bundle/cxx.bin
+          OBJCOPY=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy
+          (cd bundle && for f in egl gles dri drm cxx; do
+            "$OBJCOPY" --input-target=binary --output-target=elf64-littleaarch64 --binary-architecture=aarch64 \
+              --rename-section .data=.rodata,alloc,load,readonly,data,contents "$f.bin" "$f.o"
+            rm "$f.bin"
+          done)
+          cat > panfrost_bundle.c <<'EOF'
+          #define _GNU_SOURCE
+          #include <stddef.h>
+          #include <dlfcn.h>
+          #include <fcntl.h>
+          #include <limits.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <sys/stat.h>
+          #include <unistd.h>
+
+          extern const unsigned char _binary_egl_bin_start[], _binary_egl_bin_end[];
+          extern const unsigned char _binary_gles_bin_start[], _binary_gles_bin_end[];
+          extern const unsigned char _binary_dri_bin_start[], _binary_dri_bin_end[];
+          extern const unsigned char _binary_drm_bin_start[], _binary_drm_bin_end[];
+          extern const unsigned char _binary_cxx_bin_start[], _binary_cxx_bin_end[];
+
+          static int write_blob(const char* dir, const char* name,
+                                const unsigned char* start, const unsigned char* end) {
+              char path[PATH_MAX], tmp[PATH_MAX];
+              size_t size = (size_t)(end - start);
+              if (snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path)) return 0;
+              struct stat st;
+              if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && (size_t)st.st_size == size) return 1;
+              if (snprintf(tmp, sizeof(tmp), "%s/.%s.%ld.tmp", dir, name, (long)getpid()) >= (int)sizeof(tmp)) return 0;
+              int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+              if (fd < 0) return 0;
+              size_t done = 0;
+              while (done < size) {
+                  ssize_t n = write(fd, start + done, size - done);
+                  if (n <= 0) { close(fd); unlink(tmp); return 0; }
+                  done += (size_t)n;
+              }
+              close(fd);
+              if (rename(tmp, path) != 0) { unlink(tmp); return 0; }
+              return 1;
+          }
+
+          __attribute__((constructor))
+          static void gd_panfrost_unpack(void) {
+              Dl_info info;
+              if (!dladdr((void*)&gd_panfrost_unpack, &info) || !info.dli_fname) return;
+              const char* slash = strrchr(info.dli_fname, '/');
+              if (!slash) return;
+              size_t dir_len = (size_t)(slash - info.dli_fname);
+              if (dir_len == 0 || dir_len >= PATH_MAX) return;
+              char dir[PATH_MAX];
+              memcpy(dir, info.dli_fname, dir_len);
+              dir[dir_len] = '\0';
+              int ok = 1;
+              ok &= write_blob(dir, "libEGL_panfrost.so", _binary_egl_bin_start, _binary_egl_bin_end);
+              ok &= write_blob(dir, "libGLESv2_panfrost.so", _binary_gles_bin_start, _binary_gles_bin_end);
+              ok &= write_blob(dir, "libgallium_dri.so", _binary_dri_bin_start, _binary_dri_bin_end);
+              ok &= write_blob(dir, "libdrm.so", _binary_drm_bin_start, _binary_drm_bin_end);
+              ok &= write_blob(dir, "libc++_shared.so", _binary_cxx_bin_start, _binary_cxx_bin_end);
+              if (ok) setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0);
+          }
+          EOF
+          CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
+          "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
+          LINKS="$PWD/panfrost_bundle.o $PWD/bundle/egl.o $PWD/bundle/gles.o $PWD/bundle/dri.o $PWD/bundle/drm.o $PWD/bundle/cxx.o"
+          cmake -S malidio-src -B malidio-build \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/ndk/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DCMAKE_SHARED_LINKER_FLAGS="$LINKS"
+          cmake --build malidio-build -j "$(nproc)"
+          ls -l malidio-build/libgladio.so
+
+      - name: Package Ludashi Gladio package
+        run: |
+          set -euo pipefail
+          rm -rf bridge && mkdir -p bridge
+          cp malidio-build/libgladio.so bridge/libGL.so.1
+          STRIP=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+          "$STRIP" --strip-unneeded bridge/libGL.so.1
           python3 - <<'PY'
           import hashlib, json, os
           from pathlib import Path
-          out = Path('output')
-          lib = out / 'libEGL.so'
+          out = Path('bridge')
+          lib = out / 'libGL.so.1'
           data = lib.read_bytes()
+          if len(data) > 32 * 1024 * 1024:
+              raise SystemExit(f'libGL.so.1 is {len(data)} bytes, over the 32 MB Ludashi limit')
           meta = {
               'schemaVersion': 1,
               'type': 'gladio',
               'name': 'Panfrost-GL',
               'packageVersion': 'v1',
               'driverVersion': '26.3.0-devel-kbase',
-              'libraryName': 'libEGL.so',
+              'libraryName': 'libGL.so.1',
               'sha256': hashlib.sha256(data).hexdigest(),
               'sourceCommit': os.environ['GITHUB_SHA'],
-              'description': 'Panfrost GL kbase by MXZR',
+              'description': 'Panfrost GL kbase with Malidio bridge by MXZR',
           }
           (out / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n')
+          print('libGL.so.1 bytes:', len(data))
           PY
-          cat > output/README.txt <<'EOF'
-          Panfrost GL (kbase), Android arm64 (bionic).
-          Needs PAN_EXPERIMENTAL_KBASE_GL=1 in the container environment.
-          Point GLADIO_EGL_LIBRARY and GLADIO_GLES_LIBRARY at libEGL.so and
-          libGLESv2.so in this folder.
-          EOF
-          (cd output && zip -r ../Panfrost-GL-kbase.zip ./*)
+          ls -l bridge
 
-      - name: Upload Panfrost artifact
+      - name: Upload Ludashi bridge artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Panfrost-GL-kbase
-          path: Panfrost-GL-kbase.zip
+          name: Panfrost-GL-Ludashi
+          path: |
+            bridge/meta.json
+            bridge/libGL.so.1
           retention-days: 7
