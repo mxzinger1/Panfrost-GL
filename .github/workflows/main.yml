@@ -95,6 +95,7 @@ jobs:
           python3 ../mesa_patch.py .
           sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true/' build.sh
           sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
+          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -fomit-frame-pointer -fno-math-errno' -Dcpp_args='-O3 -fomit-frame-pointer -fno-math-errno'/" build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
           ls -l build-android/stripped dist
 
@@ -309,8 +310,8 @@ jobs:
               'schemaVersion': 1,
               'type': 'gladio',
               'name': 'Panfrost-GL',
-              'packageVersion': 'v5',
-              'driverVersion': '26.3.0-devel-kbase-r4',
+              'packageVersion': 'v6',
+              'driverVersion': '26.3.0-devel-kbase-r5-o3',
               'libraryName': 'libGL.so.1',
               'sha256': hashlib.sha256(data).hexdigest(),
               'sourceCommit': os.environ['GITHUB_SHA'],

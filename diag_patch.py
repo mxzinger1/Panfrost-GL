@@ -273,8 +273,20 @@ assert gp.exists(), f"Malidio GL source not found: {gp}"
 gs = gp.read_text()
 gs = gs.replace('case GL_VENDOR: return (const GLubyte*)"Gladio";',
                 'case GL_VENDOR: return (const GLubyte*)"Panfrost";', 1)
-gs = gs.replace('case GL_RENDERER: return (const GLubyte*)"Gladio Direct (experimental)";',
-                'case GL_RENDERER: return (const GLubyte*)"Panfrost (GPU)";', 1)
+old_r = 'case GL_RENDERER: return (const GLubyte*)"Gladio Direct (experimental)";'
+new_r = """case GL_RENDERER: {
+                static char renderer_name[128];
+                if (!renderer_name[0]) {
+                    const char* host = gd_host_renderer();
+                    int n = 0;
+                    if (host) { while (host[n] && !(host[n] == ' ' && host[n + 1] == '(')) n++; }
+                    if (n > 0) snprintf(renderer_name, sizeof(renderer_name), "Panfrost(%.*s)", n, host);
+                    else snprintf(renderer_name, sizeof(renderer_name), "Panfrost");
+                }
+                return (const GLubyte*)renderer_name;
+            }"""
+assert old_r in gs
+gs = gs.replace(old_r, new_r, 1)
 gs = gs.replace('"%d.%d Gladio Direct"', '"%d.%d Panfrost"', 1)
 gp.write_text(gs)
 
