@@ -26,7 +26,15 @@ jobs:
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
+      - name: Restore SPIRV-Tools cache
+        id: cache-spirv
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/spirv-install
+          key: spirv-tools-1.4.321.0-${{ runner.os }}
+
       - name: Build SPIRV-Tools from source
+        if: steps.cache-spirv.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Headers.git /opt/spirv-headers
           git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Tools.git /opt/spirv-tools
@@ -36,6 +44,13 @@ jobs:
             -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install
           cmake --build build -j "$(nproc)"
           sudo cmake --install build
+
+      - name: Save SPIRV-Tools cache
+        if: steps.cache-spirv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/spirv-install
+          key: spirv-tools-1.4.321.0-${{ runner.os }}
 
       - name: Use the newer SPIRV-Tools
         run: |
