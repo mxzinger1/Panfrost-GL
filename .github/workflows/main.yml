@@ -52,8 +52,7 @@ jobs:
           cd /opt/spirv-tools
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
             -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF \
-            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install \
-            -DBUILD_SHARED_LIBS=ON
+            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install
           cmake --build build -j "$(nproc)"
           sudo cmake --install build
 
@@ -131,6 +130,9 @@ jobs:
       - name: Configure Mesa (Panfrost GL on kbase, Android arm64)
         run: |
           set -o pipefail
+          HOSTB="$PWD/mesa-src/hostbuild"
+          export PATH="$HOSTB/src/compiler/clc:$HOSTB/src/compiler/spirv:$HOSTB/src/panfrost/clc:$PATH"
+          which mesa_clc vtn_bindgen2 panfrost_compile
           cat > android-ndk.txt <<EOF
           [binaries]
           c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
@@ -139,9 +141,6 @@ jobs:
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
           nm = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm'
           objcopy = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
-          mesa_clc = '$PWD/mesa-src/hostbuild/src/compiler/clc/mesa_clc'
-          vtn_bindgen2 = '$PWD/mesa-src/hostbuild/src/compiler/spirv/vtn_bindgen2'
-          panfrost_compile = '$PWD/mesa-src/hostbuild/src/panfrost/clc/panfrost_compile'
           [host_machine]
           system = 'linux'
           cpu_family = 'aarch64'
@@ -150,7 +149,7 @@ jobs:
           [properties]
           platform-sdk-version = '28'
           EOF
-          echo "$PWD/mesa-src/hostbuild/src/compiler/clc:$PWD/mesa-src/hostbuild/src/compiler/spirv:$PWD/mesa-src/hostbuild/src/panfrost/clc" >> "$GITHUB_PATH"
+          echo "$HOSTB/src/compiler/clc:$HOSTB/src/compiler/spirv:$HOSTB/src/panfrost/clc" >> "$GITHUB_PATH"
           cd mesa-src
           FAIL=0
           meson setup build \
