@@ -92,6 +92,17 @@ rs = rs.replace('        if(!c->initialized){GLRenderer_initOnEGLContext(&c->ren
                 '        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);pf_log("runtime: renderer initialized");detect_host_capabilities(&c->renderer);pf_log("runtime: host renderer=%s", glGetString(GL_RENDERER) ? (const char*)glGetString(GL_RENDERER) : "(null)");', 1)
 rp.write_text(rs)
 
+# --- Rename the GL strings for the Panfrost build ---
+gp = root.resolve().parent / "malidio-src/src/direct_gl.c"
+assert gp.exists(), f"Malidio GL source not found: {gp}"
+gs = gp.read_text()
+gs = gs.replace('case GL_VENDOR: return (const GLubyte*)"Gladio";',
+                'case GL_VENDOR: return (const GLubyte*)"Panfrost";', 1)
+gs = gs.replace('case GL_RENDERER: return (const GLubyte*)"Gladio Direct (experimental)";',
+                'case GL_RENDERER: return (const GLubyte*)"Panfrost (GPU)";', 1)
+gs = gs.replace('"%d.%d Gladio Direct"', '"%d.%d Panfrost"', 1)
+gp.write_text(gs)
+
 # --- Mesa EGL Android platform ---
 p = root / "src/egl/drivers/dri2/platform_android.c"
 s = p.read_text()
