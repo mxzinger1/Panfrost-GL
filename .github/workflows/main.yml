@@ -236,15 +236,28 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p bundle
-          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libEGL*.so*' -print -quit)" bundle/egl.bin
-          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libGLESv2*.so*' -print -quit)" bundle/gles.bin
-          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libgallium_dri.so' -print -quit)" bundle/dri.bin
+          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libEGL*.so*' -print -quit)" bundle/egl.raw
+          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libGLESv2*.so*' -print -quit)" bundle/gles.raw
+          cp -L "$(find mesa-src/build \( -type f -o -type l \) -name 'libgallium_dri.so' -print -quit)" bundle/dri.raw
           DRM=$(find /opt/deps/lib -maxdepth 1 \( -type f -o -type l \) -name 'libdrm.so*' -print -quit)
           test -n "$DRM"
-          cp -L "$DRM" bundle/drm.bin
+          cp -L "$DRM" bundle/drm.raw
           CXX=$(find /opt/ndk -path '*aarch64-linux-android*' \( -type f -o -type l \) -name 'libc++_shared.so' -print -quit)
           test -n "$CXX"
-          cp -L "$CXX" bundle/cxx.bin
+          cp -L "$CXX" bundle/cxx.raw
+          STRIP0=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+          for raw in bundle/*.raw; do "$STRIP0" --strip-unneeded "$raw"; done
+          python3 - <<'PY'
+          import struct, zlib
+          from pathlib import Path
+          for name in ['egl','gles','dri','drm','cxx']:
+              p = Path('bundle') / (name + '.raw')
+              data = p.read_bytes()
+              co = zlib.compressobj(9, zlib.DEFLATED, -15)
+              comp = co.compress(data) + co.flush()
+              (Path('bundle') / (name + '.bin')).write_bytes(struct.pack('<Q', len(data)) + comp)
+              p.unlink()
+          PY
           OBJCOPY=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy
           (cd bundle && for f in egl gles dri drm cxx; do
             "$OBJCOPY" --input-target=binary --output-target=elf64-littleaarch64 --binary-architecture=aarch64 \
@@ -254,6 +267,8 @@ jobs:
           cat > panfrost_bundle.c <<'EOF'
           #define _GNU_SOURCE
           #include <stddef.h>
+          #include <stdint.h>
+          #include "puff.h"
           #include <dlfcn.h>
           #include <fcntl.h>
           #include <limits.h>
@@ -272,20 +287,30 @@ jobs:
           static int write_blob(const char* dir, const char* name,
                                 const unsigned char* start, const unsigned char* end) {
               char path[PATH_MAX], tmp[PATH_MAX];
-              size_t size = (size_t)(end - start);
+              size_t csize = (size_t)(end - start);
+              if (csize < 8) return 0;
+              uint64_t out_size = 0;
+              for (int i = 0; i < 8; i++) out_size |= (uint64_t)start[i] << (8 * i);
+              if (out_size > (uint64_t)64 * 1024 * 1024) return 0;
               if (snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path)) return 0;
               struct stat st;
-              if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && (size_t)st.st_size == size) return 1;
+              if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size == out_size) return 1;
               if (snprintf(tmp, sizeof(tmp), "%s/.%s.%ld.tmp", dir, name, (long)getpid()) >= (int)sizeof(tmp)) return 0;
+              unsigned char* out = (unsigned char*)malloc((size_t)out_size + 1);
+              if (!out) return 0;
+              unsigned long destlen = (unsigned long)out_size;
+              unsigned long sourcelen = (unsigned long)(csize - 8);
+              if (puff(out, &destlen, start + 8, &sourcelen) != 0 || destlen != (unsigned long)out_size) { free(out); return 0; }
               int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-              if (fd < 0) return 0;
+              if (fd < 0) { free(out); return 0; }
               size_t done = 0;
-              while (done < size) {
-                  ssize_t n = write(fd, start + done, size - done);
-                  if (n <= 0) { close(fd); unlink(tmp); return 0; }
+              while (done < (size_t)out_size) {
+                  ssize_t n = write(fd, out + done, (size_t)out_size - done);
+                  if (n <= 0) { close(fd); unlink(tmp); free(out); return 0; }
                   done += (size_t)n;
               }
               close(fd);
+              free(out);
               if (rename(tmp, path) != 0) { unlink(tmp); return 0; }
               return 1;
           }
@@ -310,9 +335,12 @@ jobs:
               if (ok) setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0);
           }
           EOF
+          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.c -o puff.c
+          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.h -o puff.h
           CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
+          "$CC" -fPIC -O2 -fvisibility=hidden -c puff.c -o puff.o
           "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
-          LINKS="$PWD/panfrost_bundle.o $PWD/bundle/egl.o $PWD/bundle/gles.o $PWD/bundle/dri.o $PWD/bundle/drm.o $PWD/bundle/cxx.o"
+          LINKS="$PWD/panfrost_bundle.o $PWD/puff.o $PWD/bundle/egl.o $PWD/bundle/gles.o $PWD/bundle/dri.o $PWD/bundle/drm.o $PWD/bundle/cxx.o"
           cmake -S malidio-src -B malidio-build \
             -DCMAKE_TOOLCHAIN_FILE=/opt/ndk/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
