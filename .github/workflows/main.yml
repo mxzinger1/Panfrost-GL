@@ -10,9 +10,20 @@ permissions:
 
 jobs:
   panfrost:
-    name: Build Panfrost GL kbase (Malidio Gladio package)
+    name: Build Panfrost GL kbase (own source build)
     runs-on: ubuntu-24.04
     steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
+            python3-packaging python3-setuptools \
+            pkg-config ninja-build bison flex gettext build-essential zip xz-utils \
+            cmake clang-18 lld-18 llvm-18-dev libclang-cpp18-dev libclang-18-dev \
+            libclc-18-dev libllvmspirvlib-18-dev
+          sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+
       - name: Download Android NDK r28c
         run: |
           curl -L https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o ndk.zip
@@ -22,23 +33,32 @@ jobs:
       - name: Clone Malidio for the Gladio bridge
         run: git clone --depth 1 https://github.com/mxzinger1/Malidio.git malidio-src
 
+      - name: Clone Panfrost kbase Mesa source
+        run: |
+          git clone --depth 1 https://github.com/JimVulkan/mali-panfrost.git mesa-src
+          git -C mesa-src rev-parse HEAD
+
+      - name: Build Panfrost kbase Mesa libs
+        run: |
+          cd mesa-src
+          CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk
+          ls -l build-android/stripped dist
+
       - name: Build Ludashi libGL.so.1 with embedded Panfrost
         run: |
           set -euo pipefail
           curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.c -o puff.c
           curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.h -o puff.h
-          curl -fL --retry 3 -o kbase.zip "https://github.com/kawanakaiku/mesa-panfrost-kbase/releases/download/v27.0.0-kbase37/mesa-panfrost-kbase-27.0.0-kbase37-arm64.zip"
-          unzip -q kbase.zip
-          KB=mesa-panfrost-kbase-27.0.0-kbase37
           mkdir -p bundle
-          cp "$KB/libEGL_panfrost.so" bundle/egl.raw
-          cp "$KB/libgallium_panfrost.so" bundle/dri.raw
-          STRIP0=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
-          for raw in bundle/*.raw; do "$STRIP0" --strip-unneeded "$raw"; done
+          cp mesa-src/build-android/stripped/libEGL_mesa.so bundle/egl.raw
+          cp mesa-src/build-android/stripped/libGLESv2_mesa.so bundle/gles.raw
+          cp mesa-src/build-android/stripped/libgallium_dri.so bundle/dri.raw
+          STAR=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+          for raw in bundle/*.raw; do "$STAR" --strip-unneeded "$raw"; done
           python3 - <<'PY'
           import struct, zlib
           from pathlib import Path
-          for name in ['egl','dri']:
+          for name in ['egl','gles','dri']:
               p = Path('bundle') / (name + '.raw')
               data = p.read_bytes()
               co = zlib.compressobj(9, zlib.DEFLATED, -15)
@@ -47,7 +67,7 @@ jobs:
               p.unlink()
           PY
           OBJCOPY=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy
-          (cd bundle && for f in egl dri; do
+          (cd bundle && for f in egl gles dri; do
             "$OBJCOPY" --input-target=binary --output-target=elf64-littleaarch64 --binary-architecture=aarch64 \
               --rename-section .data=.rodata,alloc,load,readonly,data,contents "$f.bin" "$f.o"
             rm "$f.bin"
@@ -67,12 +87,13 @@ jobs:
           #include <unistd.h>
 
           extern const unsigned char _binary_egl_bin_start[], _binary_egl_bin_end[];
+          extern const unsigned char _binary_gles_bin_start[], _binary_gles_bin_end[];
           extern const unsigned char _binary_dri_bin_start[], _binary_dri_bin_end[];
 
           static void* g_panfrost_egl;
           static void* g_panfrost_gles;
           static int g_loaded;
-          static int g_fds[2];
+          static int g_fds[3];
           static int g_fd_count;
 
           #ifndef __NR_memfd_create
@@ -121,7 +142,7 @@ jobs:
               }
               free(data);
               lseek(fd, 0, SEEK_SET);
-              struct android_dlextinfo ext;
+              android_dlextinfo ext;
               memset(&ext, 0, sizeof(ext));
               ext.flags = ANDROID_DLEXT_USE_LIBRARY_FD;
               ext.library_fd = fd;
@@ -139,11 +160,11 @@ jobs:
           static void ensure_loaded(void) {
               if (g_loaded) return;
               g_loaded = 1;
-              setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0);
               setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
               setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
-              g_panfrost_gles = load_blob("libgallium_panfrost.so", _binary_dri_bin_start, _binary_dri_bin_end);
-              g_panfrost_egl = load_blob("libEGL_panfrost.so", _binary_egl_bin_start, _binary_egl_bin_end);
+              load_blob("libgallium_dri.so", _binary_dri_bin_start, _binary_dri_bin_end);
+              g_panfrost_gles = load_blob("libGLESv2_mesa.so", _binary_gles_bin_start, _binary_gles_bin_end);
+              g_panfrost_egl = load_blob("libEGL_mesa.so", _binary_egl_bin_start, _binary_egl_bin_end);
           }
 
           __attribute__((visibility("default"))) void* gd_panfrost_egl(void) {
@@ -158,7 +179,6 @@ jobs:
 
           __attribute__((constructor))
           static void gd_panfrost_init(void) {
-              setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0);
               setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
               setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
           }
@@ -166,7 +186,7 @@ jobs:
           CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
           "$CC" -fPIC -O2 -fvisibility=hidden -c puff.c -o puff.o
           "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
-          LINKS="$PWD/panfrost_bundle.o $PWD/puff.o $PWD/bundle/egl.o $PWD/bundle/dri.o"
+          LINKS="$PWD/panfrost_bundle.o $PWD/puff.o $PWD/bundle/egl.o $PWD/bundle/gles.o $PWD/bundle/dri.o"
           python3 - <<'PY'
           from pathlib import Path
           p = Path('malidio-src/src/direct_runtime.c')
@@ -180,11 +200,11 @@ jobs:
           assert old in s
           s = s.replace(old, new, 1)
           old = '    const char* path = getenv("GLADIO_EGL_LIBRARY");\n#ifdef __ANDROID__\n    if (!egl_library && (!path || !path[0])) path = local_library(egl_local_names, egl_local_path, sizeof(egl_local_path));\n#endif\n'
-          new = '    const char* path = getenv("GLADIO_EGL_LIBRARY");\n#ifdef __ANDROID__\n    if (!egl_library && (!path || !path[0]) && gd_panfrost_egl) { egl_library = gd_panfrost_egl(); if (egl_library) setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0); }\n    if (!egl_library && (!path || !path[0])) path = local_library(egl_local_names, egl_local_path, sizeof(egl_local_path));\n#endif\n'
+          new = '    const char* path = getenv("GLADIO_EGL_LIBRARY");\n#ifdef __ANDROID__\n    if (!egl_library && (!path || !path[0]) && gd_panfrost_egl) { egl_library = gd_panfrost_egl(); }\n    if (!egl_library && (!path || !path[0])) path = local_library(egl_local_names, egl_local_path, sizeof(egl_local_path));\n#endif\n'
           assert old in s
           s = s.replace(old, new, 1)
           old = '    path = getenv("GLADIO_GLES_LIBRARY");\n#ifdef __ANDROID__\n    if (!gles_library && (!path || !path[0])) path = local_library(gles_local_names, gles_local_path, sizeof(gles_local_path));\n#endif\n'
-          new = '    path = getenv("GLADIO_GLES_LIBRARY");\n#ifdef __ANDROID__\n    if (!gles_library && (!path || !path[0]) && gd_panfrost_gles) { gles_library = gd_panfrost_gles(); if (gles_library) setenv("PAN_EXPERIMENTAL_KBASE_GL", "1", 0); }\n    if (!gles_library && (!path || !path[0])) path = local_library(gles_local_names, gles_local_path, sizeof(gles_local_path));\n#endif\n'
+          new = '    path = getenv("GLADIO_GLES_LIBRARY");\n#ifdef __ANDROID__\n    if (!gles_library && (!path || !path[0]) && gd_panfrost_gles) { gles_library = gd_panfrost_gles(); }\n    if (!gles_library && (!path || !path[0])) path = local_library(gles_local_names, gles_local_path, sizeof(gles_local_path));\n#endif\n'
           assert old in s
           s = s.replace(old, new, 1)
           p.write_text(s)
@@ -217,11 +237,11 @@ jobs:
               'type': 'gladio',
               'name': 'Panfrost-GL',
               'packageVersion': 'v2',
-              'driverVersion': '27.0.0-kbase37',
+              'driverVersion': '26.3.0-devel-kbase',
               'libraryName': 'libGL.so.1',
               'sha256': hashlib.sha256(data).hexdigest(),
               'sourceCommit': os.environ['GITHUB_SHA'],
-              'description': 'Panfrost GL kbase (kbase37) with Malidio bridge by MXZR',
+              'description': 'Panfrost GL kbase from own source build with Malidio bridge by MXZR',
           }
           (out / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n')
           print('libGL.so.1 bytes:', len(data))
