@@ -163,7 +163,7 @@ jobs:
 
           static void log_error(const char* what, const char* detail) {
               __android_log_print(ANDROID_LOG_WARN, "PanfrostBridge", "%s: %s", what, detail ? detail : "unknown");
-              FILE* f = fopen("/sdcard/Download/panfrost_bridge.log", "a");
+              FILE* f = fopen("/storage/emulated/0/winlator/panfrost_bridge.log", "a");
               if (f) { fprintf(f, "%s: %s\n", what, detail ? detail : "unknown"); fclose(f); }
           }
 
@@ -231,7 +231,7 @@ jobs:
               g_panfrost_gles = load_blob("libGLESv2_mesa.so", _binary_gles_bin_start, _binary_gles_bin_end);
               g_panfrost_egl = load_blob("libEGL_mesa.so", _binary_egl_bin_start, _binary_egl_bin_end);
               __android_log_print(ANDROID_LOG_INFO, "PanfrostBridge", "handles dri=%p gles=%p egl=%p", g_panfrost_dri, g_panfrost_gles, g_panfrost_egl);
-              FILE* f = fopen("/sdcard/Download/panfrost_bridge.log", "a");
+              FILE* f = fopen("/storage/emulated/0/winlator/panfrost_bridge.log", "a");
               if (f) { fprintf(f, "handles dri=%p gles=%p egl=%p\n", g_panfrost_dri, g_panfrost_gles, g_panfrost_egl); fclose(f); }
           }
 
