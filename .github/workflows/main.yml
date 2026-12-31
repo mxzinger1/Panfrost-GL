@@ -235,6 +235,25 @@ jobs:
           find mesa-src/build -name 'libglapi*.so*' -exec cp -d {} output/ \;
           find mesa-src/build -name 'panfrost_dri.so' -exec cp -d {} output/ \;
           find mesa-src/build -name 'libgallium*.so*' -exec cp -d {} output/ \;
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          out = Path('output')
+          lib = out / 'libEGL.so'
+          data = lib.read_bytes()
+          meta = {
+              'schemaVersion': 1,
+              'type': 'gladio',
+              'name': 'Panfrost-GL',
+              'packageVersion': 'v1',
+              'driverVersion': '26.3.0-devel-kbase',
+              'libraryName': 'libEGL.so',
+              'sha256': hashlib.sha256(data).hexdigest(),
+              'sourceCommit': os.environ['GITHUB_SHA'],
+              'description': 'Panfrost GL kbase by MXZR',
+          }
+          (out / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n')
+          PY
           cat > output/README.txt <<'EOF'
           Panfrost GL (kbase), Android arm64 (bionic).
           Needs PAN_EXPERIMENTAL_KBASE_GL=1 in the container environment.
