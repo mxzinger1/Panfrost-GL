@@ -247,7 +247,7 @@ jobs:
               return g_panfrost_egl;
           }
 
-          __attribute__((visibility("default"))) voi* gd_panfrost_gles(void) {
+          __attribute__((visibility("default"))) void* gd_panfrost_gles(void) {
               ensure_loaded();
               return g_panfrost_gles;
           }
@@ -259,7 +259,7 @@ jobs:
           }
           EOF
           CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
-          CFL·GS="-fPIC -O3 -fomit-frame-pointer -D_GNU_SOURCE -I	PWD/native"
+          CFLAGS="-fPIC -O3 -fomit-frame-pointer -D_GNU_SOURCE -I$PWD/native"
           "$CC" -fPIC -O2 -fvisibility=hidden -c puff.c -o puff.o
           "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
           "$CC" $CFLAGS -c native/native_bridge.c -o native_bridge.o
@@ -270,8 +270,45 @@ jobs:
             -o bridge/libGL.so.1 \
             native_bridge.o x11_wire.o displayx_wire.o panfrost_bundle.o puff.o \
             bundle/egl.o bundle/gles.o bundle/dri.o \
-            -Wl,--whole-archive mesa-src/build-android/src/mesa/glapi/glapi/libgenative.a -Wl,--no-whole-archive \
+            -Wl,--whole-archive mesa-src/build-android/src/mesa/glapi/glapi/libglnative.a -Wl,--no-whole-archive \
             -landroid -llog -ldl -lm
           STRIP=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
           "$STRIP" --strip-unneeded bridge/libGL.so.1
           ls -l bridge/libGL.so.1
+
+      - name: Package Ludashi Gladio package
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          out = Path('bridge')
+          lib = out / 'libGL.so.1'
+          data = lib.read_bytes()
+          if len(data) > 32 * 1024 * 1024:
+              raise SystemExit(f'libGL.so.1 is {len(data)} bytes, over the 32 MB Ludashi limit')
+          meta = {
+              'schemaVersion': 1,
+              'type': 'gladio',
+              'name': 'Panfrost-GL',
+              'packageVersion': 'v8-native',
+              'driverVersion': '26.3.0-devel-kbase-r6-o3-native',
+              'libraryName': 'libGL.so.1',
+              'sha256': hashlib.sha256(data).hexdigest(),
+              'sourceCommit': os.environ['GITHUB_SHA'],
+              'description': 'Panfrost desktop GL kbase without Malidio translator, with Gladio GLX/DisplayX/AHB bridge by MXZR',
+          }
+          (out / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n')
+          print('libGL.so.1 bytes:', len(data))
+          print('sha256:', meta['sha256'])
+          PY
+          ls -l bridge
+
+      - name: Upload Ludashi native bridge artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panfrost-GL-Ludashi-Native
+          path: |
+            bridge/meta.json
+            bridge/libGL.so.1
+          retention-days: 7
