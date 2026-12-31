@@ -31,3 +31,71 @@ edit("src/mesa/glapi/glapi/meson.build",
      ")\n\n"
      "libglapi_bridge = static_library(\n")
 print("native mesa patch applied to", root)
+
+# --- AHB linear fallback for EGL_NATIVE_BUFFER_ANDROID imports ---
+# Mali gralloc handles on this device do not expose a layout through
+# u_gralloc, so describe the AHB as a single-plane linear dma-buf using the
+# AHardwareBuffer's own format and stride (same fix as diag_patch.py).
+pa = root / "src/egl/drivers/dri2/platform_android.c"
+s = pa.read_text()
+inc = "#include <vndk/hardware_buffer.h>" + chr(10)
+assert inc in s
+helper = '''#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include <unistd.h>
+static void pf_log(const char *fmt, ...) {
+   va_list ap; va_start(ap, fmt);
+   FILE *f = fopen("/storage/emulated/0/winlator/panfrost_bridge.log", "a");
+   if (f) { vfprintf(f, fmt, ap); fputc(10, f); fclose(f); }
+   va_end(ap);
+}
+'''
+s = s.replace(inc, inc + helper, 1)
+
+old = '''   if (u_gralloc_get_buffer_basic_info(dri2_dpy->gralloc, &gr_handle,
+                                       &buf_info)) {
+      _eglLog(_EGL_WARNING, "android: AHardwareBuffer basic info failed");
+      return NULL;
+   }
+'''
+new = '''   if (u_gralloc_get_buffer_basic_info(dri2_dpy->gralloc, &gr_handle,
+                                       &buf_info)) {
+      pf_log("egl: AHB desc %ux%u fmt=0x%x stride=%u usage=0x%llx fds=%d ints=%d",
+             desc.width, desc.height, desc.format, desc.stride,
+             (unsigned long long)desc.usage, handle->numFds, handle->numInts);
+      int fl_fourcc = -1, fl_bpp = 0;
+      switch (desc.format) {
+      case 1: fl_fourcc = DRM_FORMAT_ABGR8888; fl_bpp = 4; break;
+      case 2: fl_fourcc = DRM_FORMAT_XBGR8888; fl_bpp = 4; break;
+      case 4: fl_fourcc = DRM_FORMAT_RGB565; fl_bpp = 2; break;
+      }
+      uint32_t fl_stride = (desc.stride ? desc.stride : desc.width) * fl_bpp;
+      uint64_t fl_need = (uint64_t)fl_stride * desc.height;
+      int fl_fd = -1;
+      for (int fi = 0; fi < handle->numFds; fi++) {
+         off_t fsz = lseek(handle->data[fi], 0, SEEK_END);
+         lseek(handle->data[fi], 0, SEEK_SET);
+         pf_log("egl: AHB fd[%d]=%d size=%lld", fi, handle->data[fi], (long long)fsz);
+         if (fl_fd < 0 && fsz > 0 && (uint64_t)fsz >= fl_need)
+            fl_fd = handle->data[fi];
+      }
+      pf_log("egl: AHB basic info failed; linear fallback fd=%d fourcc=%d stride=%u",
+             fl_fd, fl_fourcc, fl_stride);
+      if (fl_fd < 0 || fl_fourcc < 0 || fl_stride == 0) {
+         _eglLog(_EGL_WARNING, "android: AHardwareBuffer basic info failed");
+         return NULL;
+      }
+      memset(&buf_info, 0, sizeof(buf_info));
+      buf_info.drm_fourcc = fl_fourcc;
+      buf_info.modifier = DRM_FORMAT_MOD_LINEAR;
+      buf_info.num_planes = 1;
+      buf_info.fds[0] = fl_fd;
+      buf_info.offsets[0] = 0;
+      buf_info.strides[0] = fl_stride;
+   }
+'''
+assert old in s
+s = s.replace(old, new, 1)
+pa.write_text(s)
+print("native AHB linear fallback applied")
