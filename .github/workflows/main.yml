@@ -18,7 +18,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
             python3-packaging python3-setuptools \
-            pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip \
+            pkg-config ninja-build bison flex gettext build-essential libdrm-dev zip xz-utils \
             cmake clang-18 lld-18 llvm-18-dev libclang-cpp18-dev libclang-18-dev \
             libclc-18-dev libllvmspirvlib-18-dev
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
@@ -86,6 +86,38 @@ jobs:
           unzip -q ndk.zip -d /opt/
           sudo mv /opt/android-ndk-r26d /opt/ndk
 
+      - name: Build libdrm for Android arm64
+        run: |
+          curl -L https://dri.freedesktop.org/libdrm/libdrm-2.4.133.tar.xz -o libdrm.tar.xz
+          tar -xf libdrm.tar.xz
+          cat > libdrm-cross.txt <<'EOF'
+          [binaries]
+          c = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
+          ar = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+          strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          pkgconfig = '/usr/bin/pkg-config'
+          [host_machine]
+          system = 'android'
+          cpu_family = 'aarch64'
+          cpu = 'armv8-a'
+          endian = 'little'
+          [properties]
+          platform-sdk-version = '28'
+          EOF
+          meson setup libdrm-build libdrm-2.4.133 \
+            --cross-file libdrm-cross.txt \
+            --prefix=/opt/deps \
+            --libdir=lib \
+            -Dbuildtype=release \
+            -Dtests=false \
+            -Dman-pages=disabled \
+            -Dvc4=disabled -Dfreedreno=disabled -Detnaviv=disabled \
+            -Dintel=disabled -Damdgpu=disabled -Dradeon=disabled \
+            -Dnouveau=disabled -Dvmwgfx=disabled
+          ninja -C libdrm-build -j "$(nproc)"
+          sudo ninja -C libdrm-build install
+          ls /opt/deps/lib/pkgconfig
+
       - name: Clone FristOneRR Mesa kbase fork
         run: git clone --depth 1 https://github.com/FristOneRR-Admin/FristOneRR-Panvk-Source.git mesa-src
 
@@ -141,13 +173,15 @@ jobs:
           strip = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
           nm = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm'
           objcopy = '/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
+          pkgconfig = '/usr/bin/pkg-config'
           [host_machine]
-          system = 'linux'
+          system = 'android'
           cpu_family = 'aarch64'
           cpu = 'armv8-a'
           endian = 'little'
           [properties]
           platform-sdk-version = '28'
+          pkg_config_libdir = '/opt/deps/lib/pkgconfig:/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/pkgconfig'
           EOF
           echo "$HOSTB/src/compiler/clc:$HOSTB/src/compiler/spirv:$HOSTB/src/panfrost/clc" >> "$GITHUB_PATH"
           cd mesa-src
@@ -163,6 +197,7 @@ jobs:
             -Dgles2=enabled \
             -Dglx=disabled \
             -Degl=enabled \
+            -Dgbm=disabled \
             -Dopengl=true \
             -Dllvm=disabled \
             -Dmesa-clc=system \
