@@ -127,7 +127,8 @@ jobs:
           cd mesa-src
           FAIL=0
           CC=clang-18 CXX=clang++-18 meson setup hostbuild \
-            -Dbuildtype=release \
+            -Dbuildtype=plain \
+            -Doptimization=1 \
             -Db_ndebug=true \
             -Dbuild-tests=false \
             -Denable-glcpp-tests=false \
@@ -207,7 +208,8 @@ jobs:
             -Dandroid-stub=true \
             -Dtools= \
             -Dbuild-tests=false \
-            -Dbuildtype=release \
+            -Dbuildtype=plain \
+            -Doptimization=2 \
             -Db_ndebug=true 2>&1 | tee targetsetup.log || FAIL=1
           if [ "$FAIL" = 1 ]; then
             grep -n -i -E 'error|undefined reference|cannot find|not found' targetsetup.log | tail -n 8 | sed 's/^/::error::/'
@@ -310,11 +312,29 @@ jobs:
           EOF
           CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
           "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
+          cat > egl_compat.h <<'EOF'
+          #include <EGL/egl.h>
+          #include <EGL/eglext.h>
+          typedef EGLBoolean (EGLAPIENTRYP PFNEGLTERMINATEPROC) (EGLDisplay dpy);
+          typedef EGLDisplay (EGLAPIENTRYP PFNEGLGETDISPLAYPROC) (EGLNativeDisplayType display_id);
+          typedef EGLBoolean (EGLAPIENTRYP PFNEGLINITIALIZEPROC) (EGLDisplay dpy, EGLint *major, EGLint *minor);
+          typedef EGLBoolean (EGLAPIENTRYP PFNEGLCHOOSECONFIGPROC) (EGLDisplay dpy, const EGLint *attrib_list, EGLConfig *configs, EGLint config_size, EGLint *num_config);
+          typedef EGLBoolean (EGLAPIENTRYP PFNEGLBINDAPIPROC) (EGLenum api);
+          typedef EGLContext (EGLAPIENTRYP PFNEGLCREATECONTEXTPROC) (EGLDisplay dpy, EGLConfig config, EGLContext share_context, const EGLint *attrib_list);
+          typedef EGLBoolean (EGLAPIENTRYP PFNEGLDESTROYCONTEXTPROC) (EGLDisplay dpy, EGLContext ctx);
+          typedef EGLSurface (EGLAPIENTRYP PFNEGLCREATEPBUFFERSURFACEPROC) (EGLDisplay dpy, EGLConfig config, const EGLint *attrib_list);
+          typedef EGLBoolean (EGLAPIENTRYP PFNEGLDESTROYSURFACEPROC) (EGLDisplay dpy, EGLSurface surface);
+          typedef EGLBoolean (EGLAPIENTRYP PFNEGLMAKECURRENTPROC) (EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLContext ctx);
+          typedef EGLint (EGLAPIENTRYP PFNEGLGETERRORPROC) (void);
+          typedef __eglMustCastToProperFunctionPointerType (EGLAPIENTRYP PFNEGLGETPROCADDRESSPROC) (const char *procname);
+          typedef const char *(EGLAPIENTRYP PFNEGLQUERYSTRINGPROC) (EGLDisplay dpy, EGLint name);
+          EOF
           LINKS="$PWD/panfrost_bundle.o $PWD/bundle/egl.o $PWD/bundle/gles.o $PWD/bundle/dri.o $PWD/bundle/drm.o $PWD/bundle/cxx.o"
           cmake -S malidio-src -B malidio-build \
             -DCMAKE_TOOLCHAIN_FILE=/opt/ndk/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DCMAKE_C_FLAGS="-include $PWD/egl_compat.h" \
             -DCMAKE_SHARED_LINKER_FLAGS="$LINKS"
           cmake --build malidio-build -j "$(nproc)"
           ls -l malidio-build/libgladio.so
