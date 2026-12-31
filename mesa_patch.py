@@ -49,7 +49,7 @@ endif
 
   dep_android = declare_dependency(
     link_with : stub_hardware,
-    link_args : ['-lnativewindow', '-llog'],
+    link_args : ['-lnativewindow', '-llog', '-landroid'],
   )
 endif
 """)])
