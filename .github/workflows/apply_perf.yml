@@ -1,0 +1,49 @@
+name: Apply performance patch
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+
+          def patch(path, old_b64, new_b64):
+              p = Path(path)
+              s = p.read_text()
+              old = base64.b64decode(old_b64).decode()
+              new = base64.b64decode(new_b64).decode()
+              assert old in s, path
+              p.write_text(s.replace(old, new, 1))
+
+          patch('diag_patch.py',
+                'Z3MgPSBncy5yZXBsYWNlKCdjYXNlIEdMX1JFTkRFUkVSOiByZXR1cm4gKGNvbnN0IEdMdWJ5dGUqKSJHbGFkaW8gRGlyZWN0IChleHBlcmltZW50YWwpIjsnLAogICAgICAgICAgICAgICAgJ2Nhc2UgR0xfUkVOREVSRVI6IHJldHVybiAoY29uc3QgR0x1Ynl0ZSopIlBhbmZyb3N0IChHUFUpIjsnLCAxKQ==',
+                'b2xkX3IgPSAnY2FzZSBHTF9SRU5ERVJFUjogcmV0dXJuIChjb25zdCBHTHVieXRlKikiR2xhZGlvIERpcmVjdCAoZXhwZXJpbWVudGFsKSI7JwpuZXdfciA9ICIiImNhc2UgR0xfUkVOREVSRVI6IHsKICAgICAgICAgICAgICAgIHN0YXRpYyBjaGFyIHJlbmRlcmVyX25hbWVbMTI4XTsKICAgICAgICAgICAgICAgIGlmICghcmVuZGVyZXJfbmFtZVswXSkgewogICAgICAgICAgICAgICAgICAgIGNvbnN0IGNoYXIqIGhvc3QgPSBnZF9ob3N0X3JlbmRlcmVyKCk7CiAgICAgICAgICAgICAgICAgICAgaW50IG4gPSAwOwogICAgICAgICAgICAgICAgICAgIGlmIChob3N0KSB7IHdoaWxlIChob3N0W25dICYmICEoaG9zdFtuXSA9PSAnICcgJiYgaG9zdFtuICsgMV0gPT0gJygnKSkgbisrOyB9CiAgICAgICAgICAgICAgICAgICAgaWYgKG4gPiAwKSBzbnByaW50ZihyZW5kZXJlcl9uYW1lLCBzaXplb2YocmVuZGVyZXJfbmFtZSksICJQYW5mcm9zdCglLipzKSIsIG4sIGhvc3QpOwogICAgICAgICAgICAgICAgICAgIGVsc2Ugc25wcmludGYocmVuZGVyZXJfbmFtZSwgc2l6ZW9mKHJlbmRlcmVyX25hbWUpLCAiUGFuZnJvc3QiKTsKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgIHJldHVybiAoY29uc3QgR0x1Ynl0ZSopcmVuZGVyZXJfbmFtZTsKICAgICAgICAgICAgfSIiIgphc3NlcnQgb2xkX3IgaW4gZ3MKZ3MgPSBncy5yZXBsYWNlKG9sZF9yLCBuZXdfciwgMSk=')
+
+          patch('.github/workflows/main.yml',
+                'ICAgICAgICAgIHNlZCAtaSAncy8tRGFuZHJvaWQtbGliYmFja3RyYWNlPWRpc2FibGVkLy1EYW5kcm9pZC1saWJiYWNrdHJhY2U9YXV0by8nIGJ1aWxkLnNoCg==',
+                'ICAgICAgICAgIHNlZCAtaSAncy8tRGFuZHJvaWQtbGliYmFja3RyYWNlPWRpc2FibGVkLy1EYW5kcm9pZC1saWJiYWNrdHJhY2U9YXV0by8nIGJ1aWxkLnNoCiAgICAgICAgICBzZWQgLWkgInMvLURidWlsZHR5cGU9ZGVidWdvcHRpbWl6ZWQgLURiX25kZWJ1Zz10cnVlLy1EYnVpbGR0eXBlPXJlbGVhc2UgLURiX25kZWJ1Zz10cnVlIC1EY19hcmdzPSctTzMgLWZvbWl0LWZyYW1lLXBvaW50ZXIgLWZuby1tYXRoLWVycm5vJyAtRGNwcF9hcmdzPSctTzMgLWZvbWl0LWZyYW1lLXBvaW50ZXIgLWZuby1tYXRoLWVycm5vJy8iIGJ1aWxkLnNoCg==')
+
+          p = Path('.github/workflows/main.yml')
+          s = p.read_text()
+          assert "'packageVersion': 'v5'" in s
+          assert "'driverVersion': '26.3.0-devel-kbase-r4'" in s
+          s = s.replace("'packageVersion': 'v5'", "'packageVersion': 'v6'", 1)
+          s = s.replace("'driverVersion': '26.3.0-devel-kbase-r4'", "'driverVersion': '26.3.0-devel-kbase-r5-o3'", 1)
+          p.write_text(s)
+          PY
+          git config user.name mxzinger1
+          git config user.email mxzinger@gmail.com
+          git add diag_patch.py .github/workflows/main.yml
+          git commit -m "Show Panfrost(GPU name) renderer and build with O3 flags"
+          git rm .github/workflows/apply_perf.yml
+          git commit -m "Remove temporary apply workflow"
+          git push
