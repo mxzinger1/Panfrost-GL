@@ -90,6 +90,8 @@ jobs:
           pkg-config --modversion LLVMSPIRVLib
           cd mesa-src
           sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled/' build.sh
+          sed -i 's/-Dplatforms=android -Dplatform-sdk-version=31 -Dandroid-stub=true -Dandroid-strict=false/-Dplatforms= -Dandroid-stub=false/' build.sh
+          sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
           ls -l build-android/stripped dist
 
@@ -138,6 +140,7 @@ jobs:
           #include <android/log.h>
           #include <dlfcn.h>
           #include <fcntl.h>
+          #include <stdio.h>
           #include <stdlib.h>
           #include <string.h>
           #include <sys/syscall.h>
@@ -160,6 +163,8 @@ jobs:
 
           static void log_error(const char* what, const char* detail) {
               __android_log_print(ANDROID_LOG_WARN, "PanfrostBridge", "%s: %s", what, detail ? detail : "unknown");
+              FILE* f = fopen("/sdcard/Download/panfrost_bridge.log", "a");
+              if (f) { fprintf(f, "%s: %s\n", what, detail ? detail : "unknown"); fclose(f); }
           }
 
           static unsigned char* decompress_blob(const char* name, const unsigned char* start, const unsigned char* end, size_t* out_size) {
@@ -220,10 +225,14 @@ jobs:
               g_loaded = 1;
               setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
               setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
+              setenv("MESA_DEBUG", "1", 0);
+              setenv("EGL_LOG_LEVEL", "debug", 0);
               g_panfrost_dri = load_blob("libgallium_dri.so", _binary_dri_bin_start, _binary_dri_bin_end);
               g_panfrost_gles = load_blob("libGLESv2_mesa.so", _binary_gles_bin_start, _binary_gles_bin_end);
               g_panfrost_egl = load_blob("libEGL_mesa.so", _binary_egl_bin_start, _binary_egl_bin_end);
               __android_log_print(ANDROID_LOG_INFO, "PanfrostBridge", "handles dri=%p gles=%p egl=%p", g_panfrost_dri, g_panfrost_gles, g_panfrost_egl);
+              FILE* f = fopen("/sdcard/Download/panfrost_bridge.log", "a");
+              if (f) { fprintf(f, "handles dri=%p gles=%p egl=%p\n", g_panfrost_dri, g_panfrost_gles, g_panfrost_egl); fclose(f); }
           }
 
           __attribute__((visibility("default"))) void* gd_panfrost_egl(void) {
@@ -240,6 +249,8 @@ jobs:
           static void gd_panfrost_init(void) {
               setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
               setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
+              setenv("MESA_DEBUG", "1", 0);
+              setenv("EGL_LOG_LEVEL", "debug", 0);
           }
           EOF
           CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
@@ -295,8 +306,8 @@ jobs:
               'schemaVersion': 1,
               'type': 'gladio',
               'name': 'Panfrost-GL',
-              'packageVersion': 'v3',
-              'driverVersion': '26.3.0-devel-kbase-r2',
+              'packageVersion': 'v4',
+              'driverVersion': '26.3.0-devel-kbase-r3',
               'libraryName': 'libGL.so.1',
               'sha256': hashlib.sha256(data).hexdigest(),
               'sourceCommit': os.environ['GITHUB_SHA'],
