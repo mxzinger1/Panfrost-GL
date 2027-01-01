@@ -32,6 +32,17 @@ static void frame_free(NativeDrawable* p, Frame* f) {
 static void free_all_frames(NativeDrawable* p) {
     for (unsigned i = 0; i < 6; i++) { frame_free(p, p->frames[i]); p->frames[i] = NULL; }
     p->nextSlot = 0;
+    p->activeSlot = -1;
+    if (p->direct) p->render = NULL;
+}
+
+/* Release every target a drawable owns, including the offscreen fallback. */
+static void destroy_drawable_targets(NativeDrawable* p) {
+    free_all_frames(p);
+    if (p->spare) { gd_target_destroy_public(p->spare); p->spare = NULL; }
+    if (!p->direct && p->render) gd_target_destroy_public(p->render);
+    p->render = NULL;
+    p->activeSlot = -1;
 }
 
 static uint32_t dx_present_mode(const NativeDrawable* p) {
@@ -161,18 +172,33 @@ static NativeDrawable* make_window(GDDisplay* d, GLXDrawable id) {
     unsigned width = 0, height = 0, depth = 0;
     if (!gd_wire_geometry(p->wire, (uint32_t)id, &width, &height, &depth)) goto fail;
     p->width = width; p->height = height; p->depth = depth;
-    p->render = gd_target_create_internal((int)width, (int)height, -1);
-    if (!p->render) goto fail;
+    p->activeSlot = -1;
     uint32_t eid = gd_wire_id(p->wire);
     if (!eid || !gd_wire_select(p->wire, (uint32_t)id, eid)) goto fail;
     open_displayx(p);
+    /* Draw straight into the frame buffers we present: no offscreen render
+     * target and no per-frame blit copy. Fall back to the old path if no
+     * frame can be created. */
+    p->direct = true;
+    {
+        unsigned slot = 0;
+        Frame* f = acquire_frame(p, &slot);
+        if (f) {
+            p->activeSlot = (int)slot;
+            p->render = f->target;
+        } else {
+            p->direct = false;
+            p->render = gd_target_create_internal((int)width, (int)height, -1);
+            if (!p->render) goto fail;
+        }
+    }
     p->next = d->drawables;
     d->drawables = p;
-    nlog("native: window drawable %lu %ux%u depth=%u dx=%d", (unsigned long)id, width, height, depth, p->dx != NULL);
+    nlog("native: window drawable %lu %ux%u depth=%u dx=%d direct=%d", (unsigned long)id, width, height, depth, p->dx != NULL, p->direct ? 1 : 0);
     return p;
 fail:
+    destroy_drawable_targets(p);
     if (p->wire) gd_wire_close(p->wire);
-    if (p->render) gd_target_destroy_public(p->render);
     free(p);
     return NULL;
 }
@@ -232,13 +258,28 @@ static void resize_drawable(NativeDrawable* p, unsigned width, unsigned height, 
     }
     dx_teardown(p);
     free_all_frames(p);
-    GDTarget* old = p->render;
-    GDTarget* render = gd_target_create_internal((int)width, (int)height, -1);
-    if (!render) { nlog("native: resize target failed %ux%u", width, height); return; }
-    p->render = render;
+    if (p->spare) { gd_target_destroy_public(p->spare); p->spare = NULL; }
+    if (!p->direct && p->render) gd_target_destroy_public(p->render);
+    p->render = NULL;
     p->width = width; p->height = height; p->depth = depth;
     p->pendingWidth = p->pendingHeight = 0;
-    if (old) gd_target_destroy_public(old);
+    if (p->direct) {
+        unsigned slot = 0;
+        Frame* f = acquire_frame(p, &slot);
+        if (f) {
+            p->activeSlot = (int)slot;
+            p->render = f->target;
+        } else {
+            p->spare = gd_target_create_internal((int)width, (int)height, -1);
+            p->activeSlot = -1;
+            p->render = p->spare;
+        }
+        if (!p->render) { nlog("native: resize target failed %ux%u", width, height); return; }
+    } else {
+        GDTarget* render = gd_target_create_internal((int)width, (int)height, -1);
+        if (!render) { nlog("native: resize target failed %ux%u", width, height); return; }
+        p->render = render;
+    }
     if (c && (c->draw == p || c->read == p)) refresh_context_defaults(c);
     nlog("native: resized %lu to %ux%u depth=%u", (unsigned long)p->id, width, height, depth);
 }
@@ -267,12 +308,20 @@ static int swap_buffers(Display* dpy, GLXDrawable id) {
     }
     if (p->dx && !p->dxCreated && !dx_ensure_swapchain(p)) dx_disable(p);
     unsigned slot = 0;
-    Frame* frame = acquire_frame(p, &slot);
-    if (!frame) {
-        nlog("native: no free frame for window %lu", (unsigned long)p->window);
-        goto out;
+    Frame* frame = NULL;
+    bool need_copy = true;
+    if (p->direct && p->activeSlot >= 0 && p->frames[p->activeSlot]) {
+        slot = (unsigned)p->activeSlot;
+        frame = p->frames[slot];
+        need_copy = false;
+    } else {
+        frame = acquire_frame(p, &slot);
+        if (!frame) {
+            nlog("native: no free frame for window %lu", (unsigned long)p->window);
+            goto out;
+        }
     }
-    if (!copy_to_output(c, frame->target)) {
+    if (need_copy && !copy_to_output(c, frame->target)) {
         nlog("native: present copy failed for window %lu", (unsigned long)p->window);
         goto out;
     }
@@ -305,6 +354,21 @@ static int swap_buffers(Display* dpy, GLXDrawable id) {
         frame->busy = true;
         p->nextSlot = (slot + 1) % 6;
         submitted = 1;
+        if (p->direct) {
+            unsigned nslot = 0;
+            Frame* nf = acquire_frame(p, &nslot);
+            if (nf) {
+                p->activeSlot = (int)nslot;
+                p->render = nf->target;
+            } else {
+                /* No free buffer: draw next frame offscreen, copy on swap. */
+                if (!p->spare)
+                    p->spare = gd_target_create_internal((int)p->width, (int)p->height, -1);
+                p->activeSlot = -1;
+                p->render = p->spare;
+            }
+            if (c->draw == p || c->read == p) refresh_context_defaults(c);
+        }
         static bool logged_first;
         if (!logged_first) {
             logged_first = true;

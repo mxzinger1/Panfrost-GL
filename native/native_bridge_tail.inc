@@ -263,6 +263,7 @@ GD_PUBLIC GLXPbuffer glXCreatePbuffer(Display* dpy, GLXFBConfig config, const in
             p->id = gd_wire_id(d->wire);
             p->width = width; p->height = height; p->depth = 0;
             p->pbuffer = true; p->display = d;
+            p->activeSlot = -1;
             p->render = gd_target_create_internal((int)width, (int)height, 0);
             if (!p->render) { free(p); p = NULL; }
             else { p->next = d->drawables; d->drawables = p; }
@@ -289,8 +290,7 @@ static void destroy_drawable_locked(Display* dpy, GLXDrawable id) {
             p->deleted = true;
             dx_teardown(p);
             dx_disable(p);
-            free_all_frames(p);
-            if (p->render) { gd_target_destroy_public(p->render); p->render = NULL; }
+            destroy_drawable_targets(p);
             if (p->wire) { gd_wire_close(p->wire); p->wire = NULL; }
             return;
         }
@@ -508,8 +508,8 @@ GD_PUBLIC int gd_glx_shutdown(void) {
         NativeDrawable* p = d->drawables;
         while (p) {
             NativeDrawable* next = p->next;
-            dx_teardown(p); dx_disable(p); free_all_frames(p);
-            if (p->render) gd_target_destroy_public(p->render);
+            dx_teardown(p); dx_disable(p);
+            destroy_drawable_targets(p);
             if (p->wire) gd_wire_close(p->wire);
             free(p);
             p = next;

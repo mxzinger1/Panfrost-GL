@@ -120,7 +120,10 @@ struct NativeDrawable {
     int interval;
     GDWire* wire;
     GDDisplay* display;
-    GDTarget* render;
+    GDTarget* render;       /* active draw target (frame target when direct) */
+    GDTarget* spare;        /* offscreen fallback when no frame is free */
+    int activeSlot;         /* frame being drawn into, -1 = spare/offscreen */
+    bool direct;            /* draw straight into the presented AHB buffers */
     GDDisplayX* dx;
     uint8_t dxId;
     bool dxCreated, dxNeedsReset;
@@ -219,7 +222,7 @@ static View* get_view(GLXContext c, GDTarget* t) {
     ngl.GenFramebuffers(1, &v->fbo);
     ngl.BindFramebuffer(GL_FRAMEBUFFER, v->fbo);
     ngl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, v->texture, 0);
-    if (t->kind <= 0) {
+    {
         ngl.GenRenderbuffers(1, &v->depth);
         ngl.BindRenderbuffer(GL_RENDERBUFFER, v->depth);
         ngl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, t->width, t->height);
@@ -375,3 +378,4 @@ static bool match_config(GLXFBConfig c, const int* attrs) {
     }
     return true;
 }
+
