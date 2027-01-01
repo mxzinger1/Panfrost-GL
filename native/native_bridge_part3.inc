@@ -190,22 +190,13 @@ static NativeDrawable* make_window(GDDisplay* d, GLXDrawable id) {
     uint32_t eid = gd_wire_id(p->wire);
     if (!eid || !gd_wire_select(p->wire, (uint32_t)id, eid)) goto fail;
     open_displayx(p);
-    /* Draw straight into the frame buffers we present: no offscreen render
-     * target and no per-frame blit copy. Fall back to the old path if no
-     * frame can be created. */
-    p->direct = true;
-    {
-        unsigned slot = 0;
-        Frame* f = acquire_frame(p, &slot);
-        if (f) {
-            p->activeSlot = (int)slot;
-            p->render = f->target;
-        } else {
-            p->direct = false;
-            p->render = gd_target_create_internal((int)width, (int)height, -1);
-            if (!p->render) goto fail;
-        }
-    }
+    /* Draw to an offscreen target and copy to the presented AHB frame with a
+     * flipped blit on swap. AHB rows start at the top of the screen, GL rows
+     * start at the bottom, so drawing straight into the AHB frame (direct)
+     * shows the whole picture upside down. */
+    p->direct = false;
+    p->render = gd_target_create_internal((int)width, (int)height, -1);
+    if (!p->render) goto fail;
     p->next = d->drawables;
     d->drawables = p;
     nlog("native: window drawable %lu %ux%u depth=%u dx=%d direct=%d", (unsigned long)id, width, height, depth, p->dx != NULL, p->direct ? 1 : 0);

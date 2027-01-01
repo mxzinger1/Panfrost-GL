@@ -1,0 +1,338 @@
+name: Build Panfrost GL kbase
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  panfrost:
+    name: Build Panfrost GL kbase (own source build)
+    runs-on: ubuntu-24.04
+    env:
+      PKG_CONFIG_PATH: /usr/lib/llvm-18/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig
+    steps:
+      - name: Check out the patch script
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl unzip python3 python3-pip python3-mako python3-yaml \
+            python3-packaging python3-setuptools \
+            pkg-config ninja-build bison flex gettext build-essential zip xz-utils \
+            cmake clang-18 lld-18 llvm-18-dev libclang-cpp18-dev libclang-18-dev \
+            libclc-18-dev libllvmspirvlib-18-dev
+          sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+
+      - name: Restore SPIRV-Tools cache
+        id: cache-spirv
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/spirv-install
+          key: spirv-tools-1.4.321.0-${{ runner.os }}
+
+      - name: Build SPIRV-Tools from source
+        if: steps.cache-spirv.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Headers.git /opt/spirv-headers
+          git clone --depth 1 -b vulkan-sdk-1.4.321.0 https://github.com/KhronosGroup/SPIRV-Tools.git /opt/spirv-tools
+          cd /opt/spirv-tools
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF \
+            -DSPIRV-Headers_SOURCE_DIR=/opt/spirv-headers -DCMAKE_INSTALL_PREFIX=/opt/spirv-install
+          cmake --build build -j "$(nproc)"
+          sudo cmake --install build
+
+      - name: Save SPIRV-Tools cache
+        if: steps.cache-spirv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/spirv-install
+          key: spirv-tools-1.4.321.0-${{ runner.os }}
+
+      - name: Use the newer SPIRV-Tools
+        run: |
+          PC=$(find /opt/spirv-install -name 'SPIRV-Tools.pc' | head -n 1)
+          if [ -z "$PC" ]; then
+            echo "::error::SPIRV-Tools.pc not found in /opt/spirv-install"
+            exit 1
+          fi
+          PC_DIR=$(dirname "$PC")
+          LIB_DIR=$(dirname "$PC_DIR")
+          PREFIX=$(dirname "$LIB_DIR")
+          export PKG_CONFIG_PATH="$PC_DIR:${PKG_CONFIG_PATH}"
+          export LD_LIBRARY_PATH="$LIB_DIR:${LD_LIBRARY_PATH}"
+          echo "PKG_CONFIG_PATH=$PC_DIR:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$LIB_DIR:${LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          pkg-config --modversion SPIRV-Tools
+
+      - name: Download Android NDK r28c
+        run: |
+          curl -L https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o ndk.zip
+          unzip -q ndk.zip -d /opt/
+          sudo mv /opt/android-ndk-r28c /opt/ndk
+
+      - name: Clone Malidio for the Gladio bridge
+        run: git clone --depth 1 https://github.com/mxzinger1/Malidio.git malidio-src
+
+      - name: Clone Panfrost kbase Mesa source
+        run: |
+          git clone --depth 1 https://github.com/JimVulkan/mali-panfrost.git mesa-src
+          git -C mesa-src rev-parse HEAD
+
+      - name: Build Panfrost kbase Mesa libs
+        run: |
+          set -o pipefail
+          ls /opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang
+          llvm-config --version
+          pkg-config --modversion LLVMSPIRVLib
+          cd mesa-src
+          python3 ../mesa_patch.py .
+          sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true/' build.sh
+          sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
+          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -fomit-frame-pointer -fno-math-errno' -Dcpp_args='-O3 -fomit-frame-pointer -fno-math-errno'/" build.sh
+          CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
+          ls -l build-android/stripped dist
+
+      - name: Upload Mesa build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesa-build-log
+          path: mesa-src/build.log
+          retention-days: 1
+
+      - name: Build Ludashi libGL.so.1 with embedded Panfrost
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.c -o puff.c
+          curl -fsSL https://raw.githubusercontent.com/madler/zlib/v1.3.1/contrib/puff/puff.h -o puff.h
+          mkdir -p bundle
+          cp mesa-src/build-android/stripped/libEGL_mesa.so bundle/egl.raw
+          cp mesa-src/build-android/stripped/libGLESv2_mesa.so bundle/gles.raw
+          cp mesa-src/build-android/stripped/libgallium_dri.so bundle/dri.raw
+          STAR=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+          for raw in bundle/*.raw; do "$STAR" --strip-unneeded "$raw"; done
+          python3 - <<'PY'
+          import struct, zlib
+          from pathlib import Path
+          for name in ['egl','gles','dri']:
+              p = Path('bundle') / (name + '.raw')
+              data = p.read_bytes()
+              co = zlib.compressobj(9, zlib.DEFLATED, -15)
+              comp = co.compress(data) + co.flush()
+              (Path('bundle') / (name + '.bin')).write_bytes(struct.pack('<Q', len(data)) + comp)
+              p.unlink()
+          PY
+          OBJCOPY=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy
+          (cd bundle && for f in egl gles dri; do
+            "$OBJCOPY" --input-target=binary --output-target=elf64-littleaarch64 --binary-architecture=aarch64 \
+              --rename-section .data=.rodata,alloc,load,readonly,data,contents "$f.bin" "$f.o"
+            rm "$f.bin"
+          done)
+          cat > panfrost_bundle.c <<'EOF'
+          #define _GNU_SOURCE
+          #include <stddef.h>
+          #include <stdint.h>
+          #include "puff.h"
+          #include <android/dlext.h>
+          #include <android/log.h>
+          #include <dlfcn.h>
+          #include <fcntl.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <sys/syscall.h>
+          #include <unistd.h>
+
+          extern const unsigned char _binary_egl_bin_start[], _binary_egl_bin_end[];
+          extern const unsigned char _binary_gles_bin_start[], _binary_gles_bin_end[];
+          extern const unsigned char _binary_dri_bin_start[], _binary_dri_bin_end[];
+
+          static void* g_panfrost_egl;
+          static void* g_panfrost_dri;
+          static void* g_panfrost_gles;
+          static int g_loaded;
+          static int g_fds[3];
+          static int g_fd_count;
+
+          #ifndef __NR_memfd_create
+          #define __NR_memfd_create 279
+          #endif
+
+          static void log_error(const char* what, const char* detail) {
+              __android_log_print(ANDROID_LOG_WARN, "PanfrostBridge", "%s: %s", what, detail ? detail : "unknown");
+              FILE* f = fopen("/storage/emulated/0/winlator/panfrost_bridge.log", "a");
+              if (f) { fprintf(f, "%s: %s\n", what, detail ? detail : "unknown"); fclose(f); }
+          }
+
+          static unsigned char* decompress_blob(const char* name, const unsigned char* start, const unsigned char* end, size_t* out_size) {
+              size_t csize = (size_t)(end - start);
+              if (csize < 8) { log_error(name, "blob too small"); return NULL; }
+              uint64_t size = 0;
+              for (int i = 0; i < 8; i++) size |= (uint64_t)start[i] << (8 * i);
+              if (size == 0 || size > (uint64_t)64 * 1024 * 1024) { log_error(name, "bad size"); return NULL; }
+              unsigned char* out = (unsigned char*)malloc((size_t)size);
+              if (!out) { log_error(name, "out of memory"); return NULL; }
+              unsigned long destlen = (unsigned long)size;
+              unsigned long sourcelen = (unsigned long)(csize - 8);
+              if (puff(out, &destlen, start + 8, &sourcelen) != 0 || destlen != (unsigned long)size) {
+                  log_error(name, "decompress failed"); free(out); return NULL;
+              }
+              *out_size = (size_t)size;
+              return out;
+          }
+
+          static int write_at(int fd, const unsigned char* data, size_t len) {
+              size_t done = 0;
+              while (done < len) {
+                  ssize_t n = pwrite(fd, data + done, len - done, (off_t)done);
+                  if (n <= 0) return 0;
+                  done += (size_t)n;
+              }
+              return 1;
+          }
+
+          static void* load_blob(const char* name, const unsigned char* start, const unsigned char* end) {
+              size_t size = 0;
+              unsigned char* data = decompress_blob(name, start, end, &size);
+              if (!data) return NULL;
+              int fd = (int)syscall(__NR_memfd_create, name, 0);
+              if (fd < 0) { log_error(name, "memfd_create failed"); free(data); return NULL; }
+              if (ftruncate(fd, (off_t)size) != 0 || !write_at(fd, data, size)) {
+                  log_error(name, "write failed"); close(fd); free(data); return NULL;
+              }
+              free(data);
+              lseek(fd, 0, SEEK_SET);
+              android_dlextinfo ext;
+              memset(&ext, 0, sizeof(ext));
+              ext.flags = ANDROID_DLEXT_USE_LIBRARY_FD;
+              ext.library_fd = fd;
+              void* handle = android_dlopen_ext(name, RTLD_NOW | RTLD_GLOBAL, &ext);
+              if (!handle) {
+                  log_error(name, dlerror());
+                  close(fd);
+                  return NULL;
+              }
+              if (g_fd_count < (int)(sizeof(g_fds) / sizeof(g_fds[0]))) g_fds[g_fd_count++] = fd;
+              else close(fd);
+              return handle;
+          }
+
+          static void ensure_loaded(void) {
+              if (g_loaded) return;
+              g_loaded = 1;
+              setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
+              setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
+              /* Diagnostics are opt-in: Mesa debug mode slows the driver. */
+              if (getenv("GLADIO_MESA_DEBUG")) {
+                  setenv("MESA_DEBUG", "1", 0);
+                  setenv("EGL_LOG_LEVEL", "debug", 0);
+              }
+              g_panfrost_dri = load_blob("libgallium_dri.so", _binary_dri_bin_start, _binary_dri_bin_end);
+              g_panfrost_gles = load_blob("libGLESv2_mesa.so", _binary_gles_bin_start, _binary_gles_bin_end);
+              g_panfrost_egl = load_blob("libEGL_mesa.so", _binary_egl_bin_start, _binary_egl_bin_end);
+              __android_log_print(ANDROID_LOG_INFO, "PanfrostBridge", "handles dri=%p gles=%p egl=%p", g_panfrost_dri, g_panfrost_gles, g_panfrost_egl);
+              FILE* f = fopen("/storage/emulated/0/winlator/panfrost_bridge.log", "a");
+              if (f) { fprintf(f, "handles dri=%p gles=%p egl=%p\n", g_panfrost_dri, g_panfrost_gles, g_panfrost_egl); fclose(f); }
+          }
+
+          __attribute__((visibility("default"))) void* gd_panfrost_egl(void) {
+              ensure_loaded();
+              return g_panfrost_egl;
+          }
+
+          __attribute__((visibility("default"))) void* gd_panfrost_gles(void) {
+              ensure_loaded();
+              return g_panfrost_gles;
+          }
+
+          __attribute__((constructor))
+          static void gd_panfrost_init(void) {
+              setenv("MESA_KBASE_NODE", "/dev/mali0", 0);
+              setenv("MESA_LOADER_DRIVER_OVERRIDE", "panfrost", 0);
+              /* Diagnostics are opt-in: Mesa debug mode slows the driver. */
+              if (getenv("GLADIO_MESA_DEBUG")) {
+                  setenv("MESA_DEBUG", "1", 0);
+                  setenv("EGL_LOG_LEVEL", "debug", 0);
+              }
+          }
+          EOF
+          CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
+          "$CC" -fPIC -O2 -fvisibility=hidden -c puff.c -o puff.o
+          "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
+          LINKS="$PWD/panfrost_bundle.o $PWD/puff.o $PWD/bundle/egl.o $PWD/bundle/gles.o $PWD/bundle/dri.o"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('malidio-src/src/direct_runtime.c')
+          s = p.read_text()
+          old = 'extern void gd_dsa_materialize(unsigned keep);\n'
+          new = ('extern void gd_dsa_materialize(unsigned keep);\n'
+                 '#ifdef __ANDROID__\n'
+                 'extern void* gd_panfrost_egl(void) __attribute__((weak));\n'
+                 'extern void* gd_panfrost_gles(void) __attribute__((weak));\n'
+                 '#endif\n')
+          assert old in s
+          s = s.replace(old, new, 1)
+          old = '    const char* path = getenv("GLADIO_EGL_LIBRARY");\n#ifdef __ANDROID__\n    if (!egl_library && (!path || !path[0])) path = local_library(egl_local_names, egl_local_path, sizeof(egl_local_path));\n#endif\n'
+          new = '    const char* path = getenv("GLADIO_EGL_LIBRARY");\n#ifdef __ANDROID__\n    if (!egl_library && (!path || !path[0]) && gd_panfrost_egl) { egl_library = gd_panfrost_egl(); }\n    if (!egl_library && (!path || !path[0])) path = local_library(egl_local_names, egl_local_path, sizeof(egl_local_path));\n#endif\n'
+          assert old in s
+          s = s.replace(old, new, 1)
+          old = '    path = getenv("GLADIO_GLES_LIBRARY");\n#ifdef __ANDROID__\n    if (!gles_library && (!path || !path[0])) path = local_library(gles_local_names, gles_local_path, sizeof(gles_local_path));\n#endif\n'
+          new = '    path = getenv("GLADIO_GLES_LIBRARY");\n#ifdef __ANDROID__\n    if (!gles_library && (!path || !path[0]) && gd_panfrost_gles) { gles_library = gd_panfrost_gles(); }\n    if (!gles_library && (!path || !path[0])) path = local_library(gles_local_names, gles_local_path, sizeof(gles_local_path));\n#endif\n'
+          assert old in s
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          PY
+          cmake -S malidio-src -B malidio-build \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/ndk/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DCMAKE_SHARED_LINKER_FLAGS="$LINKS"
+          cmake --build malidio-build -j "$(nproc)"
+          ls -l malidio-build/libgladio.so
+
+      - name: Package Ludashi Gladio package
+        run: |
+          set -euo pipefail
+          rm -rf bridge && mkdir -p bridge
+          cp malidio-build/libgladio.so bridge/libGL.so.1
+          STRIP=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+          "$STRIP" --strip-unneeded bridge/libGL.so.1
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          out = Path('bridge')
+          lib = out / 'libGL.so.1'
+          data = lib.read_bytes()
+          if len(data) > 32 * 1024 * 1024:
+              raise SystemExit(f'libGL.so.1 is {len(data)} bytes, over the 32 MB Ludashi limit')
+          meta = {
+              'schemaVersion': 1,
+              'type': 'gladio',
+              'name': 'Panfrost-GL',
+              'packageVersion': 'v6',
+              'driverVersion': '26.3.0-devel-kbase-r5-o3',
+              'libraryName': 'libGL.so.1',
+              'sha256': hashlib.sha256(data).hexdigest(),
+              'sourceCommit': os.environ['GITHUB_SHA'],
+              'description': 'Panfrost GL kbase from own source build with Malidio bridge by MXZR',
+          }
+          (out / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n')
+          print('libGL.so.1 bytes:', len(data))
+          PY
+          ls -l bridge
+
+      - name: Upload Ludashi bridge artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panfrost-GL-Ludashi
+          path: |
+            bridge/meta.json
+            bridge/libGL.so.1
+          retention-days: 7
