@@ -80,4 +80,18 @@ edit("src/egl/main/eglcurrent.h",
       return true;
 #endif""")
 
+# MESA_LOG_FILE is opened with "w" by Mesa, which would erase lines the bridge
+# already wrote. Append instead so both go into the same debug file.
+logc = root / "src/util/log.c"
+if logc.exists():
+    t = logc.read_text()
+    old = ('const char *log_file = os_get_option("MESA_LOG_FILE");\n'
+           '         if (log_file)\n'
+           '            fp = fopen(log_file, "w");')
+    if old in t:
+        logc.write_text(t.replace(old, old.replace('fopen(log_file, "w")', 'fopen(log_file, "a")'), 1))
+        print("fixups: log.c appends to MESA_LOG_FILE")
+    else:
+        print("fixups: log.c pattern not found, skip append fix")
+
 print("mesa27 fixups applied to", root)

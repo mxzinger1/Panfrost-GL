@@ -30,4 +30,25 @@ edit("src/mesa/glapi/glapi/meson.build",
      "  install : false,\n"
      ")\n\n"
      "libglapi_bridge = static_library(\n")
+# Redirect the Mesa port pf_log() helpers: with PAN_MESA_DEBUG set, write to
+# /storage/emulated/0/Winlator/Pan_Debug.txt instead of panfrost_bridge.log.
+OLD_OPEN = '   FILE *f = fopen("/storage/emulated/0/winlator/panfrost_bridge.log", "a");\n'
+NEW_OPEN = (
+    '   const char *dbg = getenv("PAN_MESA_DEBUG");\n'
+    '   FILE *f = fopen((dbg && dbg[0]) ? "/storage/emulated/0/Winlator/Pan_Debug.txt" : '
+    '"/storage/emulated/0/winlator/panfrost_bridge.log", "a");\n'
+)
+for rel in ("src/egl/drivers/dri2/platform_android.c",
+            "src/panfrost/lib/kmod/kbase_kmod.c",
+            "src/gallium/drivers/panfrost/pan_device.c"):
+    p = root / rel
+    s = p.read_text()
+    if OLD_OPEN not in s:
+        raise SystemExit(f"missing pf_log fopen in {rel}")
+    if "#include <stdlib.h>" not in s:
+        s = s.replace("static void pf_log(const char *fmt, ...)",
+                      "#include <stdlib.h>\nstatic void pf_log(const char *fmt, ...)", 1)
+    s = s.replace(OLD_OPEN, NEW_OPEN, 1)
+    p.write_text(s)
+
 print("native mesa 27 patch applied to", root)

@@ -74,6 +74,26 @@ extern void* gd_panfrost_egl(void) __attribute__((weak));
 #endif
 
 #define LOG_PATH "/storage/emulated/0/winlator/panfrost_bridge.log"
+#define DEBUG_LOG_PATH "/storage/emulated/0/Winlator/Pan_Debug.txt"
+
+/* When PAN_MESA_DEBUG is set, all bridge and Mesa logs go to Pan_Debug.txt
+ * (fresh file per process) instead of logcat and panfrost_bridge.log. */
+static int debug_log_state = -1;
+static bool debug_log_on(void) {
+    if (debug_log_state < 0) {
+        const char* e = getenv("PAN_MESA_DEBUG");
+        debug_log_state = (e && e[0]) ? 1 : 0;
+        if (debug_log_state) {
+            FILE* t = fopen(DEBUG_LOG_PATH, "w");
+            if (t) fclose(t);
+            setenv("MESA_LOG_FILE", DEBUG_LOG_PATH, 1);
+            setenv("MESA_LOG", "file", 1);
+        }
+    }
+    return debug_log_state == 1;
+}
+
+static void __attribute__((constructor)) debug_log_init(void) { debug_log_on(); }
 
 static void nlog(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 static void nlog(const char* fmt, ...) {
@@ -82,6 +102,11 @@ static void nlog(const char* fmt, ...) {
     va_start(args, fmt);
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
+    if (debug_log_on()) {
+        FILE* f = fopen(DEBUG_LOG_PATH, "a");
+        if (f) { fprintf(f, "%s\n", buf); fclose(f); }
+        return;
+    }
     __android_log_print(ANDROID_LOG_INFO, "PanfrostBridge", "%s", buf);
     FILE* f = fopen(LOG_PATH, "a");
     if (f) { fprintf(f, "%s\n", buf); fclose(f); }
@@ -220,6 +245,7 @@ static EGLDisplay load_egl_handle(void) {
 
 static bool initialize_egl_locked(void) {
     if (egl_ready) return true;
+    debug_log_on();
     void* handle = load_egl_handle();
     if (!handle) return false;
     EGLDisplay dpy = egl_GetDisplay(EGL_DEFAULT_DISPLAY);
