@@ -95,7 +95,7 @@ jobs:
           python3 ../mesa_patch.py .
           sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true/' build.sh
           sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
-          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections -funroll-loops' -Dcpp_args='-O3 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections -funroll-loops' -Dc_link_args='-flto=thin -Wl,--gc-sections -Wl,--icf=safe -Wl,-O1' -Dcpp_link_args='-flto=thin -Wl,--gc-sections -Wl,--icf=safe -Wl,-O1'/" build.sh
+          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -fomit-frame-pointer -fno-math-errno' -Dcpp_args='-O3 -fomit-frame-pointer -fno-math-errno'/" build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
           ls -l build-android/stripped dist
 
