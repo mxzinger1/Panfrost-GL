@@ -100,4 +100,10 @@ edit("src/gallium/drivers/panfrost/pan_context.h",
      "#define PAN_MAX_BATCHES        32",
      "#define PAN_MAX_BATCHES        64")
 
+# Convert streaming AFBC textures to linear after fewer full overwrites.
+# This reduces repeated AFBC write staging blits on heavy scenes.
+edit("src/gallium/drivers/panfrost/pan_resource.h",
+     "#define LAYOUT_CONVERT_THRESHOLD 8",
+     "#define LAYOUT_CONVERT_THRESHOLD 2")
+
 print("mesa27 fixups applied to", root)
