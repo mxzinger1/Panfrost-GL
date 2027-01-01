@@ -2,6 +2,12 @@ name: Build Panfrost GL native desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version number (vN, e.g. 1 -> Panfrost v1)'
+        required: false
+        default: '1'
+        type: string
   push:
     branches: [ main ]
     paths:
@@ -277,6 +283,8 @@ jobs:
           ls -l bridge/libGL.so.1
 
       - name: Package Ludashi Gladio package
+        env:
+          RELEASE_VERSION: ${{ inputs.version || '1' }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -287,11 +295,17 @@ jobs:
           data = lib.read_bytes()
           if len(data) > 32 * 1024 * 1024:
               raise SystemExit(f'libGL.so.1 is {len(data)} bytes, over the 32 MB Ludashi limit')
+          ver = os.environ.get('RELEASE_VERSION', '1').strip()
+          if ver.startswith('v') or ver.startswith('V'):
+              ver = ver[1:]
+          if not ver.isdigit() or int(ver) < 1:
+              raise SystemExit(f'bad release version: {ver!r}')
+          ver = str(int(ver))
           meta = {
               'schemaVersion': 1,
               'type': 'gladio',
               'name': 'Panfrost-GL',
-              'packageVersion': 'v8',
+              'packageVersion': 'v' + ver,
               'driverVersion': '26.3.0-devel-kbase-r6-o3-native',
               'libraryName': 'libGL.so.1',
               'sha256': hashlib.sha256(data).hexdigest(),
@@ -307,7 +321,7 @@ jobs:
       - name: Upload Ludashi native bridge artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Panfrost-GL-Ludashi-Native
+          name: "Panfrost v${{ inputs.version || '1' }}"
           path: |
             bridge/meta.json
             bridge/libGL.so.1
