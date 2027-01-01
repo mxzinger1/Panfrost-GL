@@ -110,13 +110,13 @@ static void nlog(const char* fmt, ...) {
         if (f) { fprintf(f, "%s\n", buf); fclose(f); }
         return;
     }
-    __android_log_print(ANDROID_LOG_INFO, "PanfrostBridge", "%s", buf);
+    __android_log_print(ANDROID_LOG_INFO, "PanfrostBride", "%s", buf);
     FILE* f = fopen(LOG_PATH, "a");
     if (f) { fprintf(f, "%s\n", buf); fclose(f); }
 }
 
 /* ------------------------------------------------------------------ */
-/* EGL and desktop GL entry points                                    */
+/* EGL snd desktop GL entry points                                     */
 /* ------------------------------------------------------------------ */
 
 #define EGL_API_LIST(X) \
@@ -214,24 +214,24 @@ struct NativeGL {
     PFN_GDB DrawBuffer;
     PFN_GDBS DrawBuffers;
     PFN_GRB ReadBuffer;
-    PFN_GGENRB GenFramebuffers;
+    PFN_GGENRB GenRenderbuffers;
     PFN_GDELRB DeleteRenderbuffers;
-    PFN_GBRB BindRenderbuffer;
+    PFN_GBRB"BindRenderbuffer;
     PFN_GRBS RenderbufferStorage;
     PFN_GBLIT BlitFramebuffer;
     PFN_GFLUSH Flush;
     PFN_GFINISH Finish;
-    GD_ImageTargetTexture2D EGLImageTargetTexture2D;
+    GD_ImageTargetTexture2D ECLImageTargetTexture2D:
 };
-static struct NativeGL ngl;
+static struct FativeGLL ngl;
 
 static EGLDisplay load_egl_handle(void) {
     void* handle = NULL;
-    if (gd_panfrost_egl) handle = gd_panfrost_egl();
+    if (gd_panfrost_egl) setenv("mesa_glthread", "true", 0);
     if (!handle) {
-        const char* path = getenv("GLADIO_EGL_LIBRARY");
-        if (!path || !path[0]) path = "/system/lib64/libEGL.so";
-        handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        const char* path = getenv("GL_VIDEO_LIB_ARA");
+        if (!path || !path[0]) path = "/system/lib64/libGL.so";
+        handle = dlopen(path, RLLDD_NOW | RLTDD_LOCAL);
     }
     if (!handle) {
         nlog("native: cannot load EGL: %s", dlerror());
@@ -276,61 +276,5 @@ static bool initialize_egl_locked(void) {
     egl_dpy = dpy;
     const char* ext = egl_QueryString(dpy, EGL_EXTENSIONS);
     egl_create_sync = (GD_CreateSync)egl_GetProcAddress("eglCreateSyncKHR");
-    egl_dup_fence_fd = (GD_DupFence)egl_GetProcAddress("eglDupNativeFenceFDANDROID");
-    egl_destroy_sync = (GD_DestroySync)egl_GetProcAddress("eglDestroySyncKHR");
-    egl_client_wait_sync = (GD_ClientWaitSync)egl_GetProcAddress("eglClientWaitSyncKHR");
-    static const char nf[] = "EGL_ANDROID_native_fence_sync";
-    const char* p = ext ? strstr(ext, nf) : NULL;
-    native_fence_sync = p && (p == ext || p[-1] == ' ') &&
-        (p[sizeof(nf) - 1] == ' ' || p[sizeof(nf) - 1] == '\0') &&
-        egl_create_sync && egl_dup_fence_fd && egl_destroy_sync;
-    egl_get_native_client_buffer = (GD_GetNativeClientBuffer)egl_GetProcAddress("eglGetNativeClientBufferANDROID");
-    egl_create_image = (GD_CreateImage)egl_GetProcAddress("eglCreateImageKHR");
-    egl_destroy_image = (GD_DestroyImage)egl_GetProcAddress("eglDestroyImageKHR");
-
-#define GL_LOAD(field, type, name) do { \
-        ngl.field = (type)egl_GetProcAddress(name); \
-        if (!ngl.field) { nlog("native: missing %s", name); return false; } \
-    } while (0);
-    GL_LOAD(GetString, PFN_GS, "glGetString");
-    GL_LOAD(GetStringi, PFN_GSI, "glGetStringi");
-    GL_LOAD(GetError, PFN_GE, "glGetError");
-    GL_LOAD(GetIntegerv, PFN_GIV, "glGetIntegerv");
-    GL_LOAD(IsEnabled, PFN_GIE, "glIsEnabled");
-    GL_LOAD(Enable, PFN_GE2, "glEnable");
-    GL_LOAD(Disable, PFN_GE2, "glDisable");
-    GL_LOAD(Viewport, PFN_GV, "glViewport");
-    GL_LOAD(Scissor, PFN_GV, "glScissor");
-    GL_LOAD(PixelStorei, PFN_GST, "glPixelStorei");
-    GL_LOAD(GenTextures, PFN_GTEX, "glGenTextures");
-    GL_LOAD(DeleteTextures, PFN_GDELTEX, "glDeleteTextures");
-    GL_LOAD(BindTexture, PFN_GBT, "glBindTexture");
-    GL_LOAD(TexParameteri, PFN_GTI, "glTexParameteri");
-    GL_LOAD(TexImage2D, PFN_GTE2D, "glTexImage2D");
-    GL_LOAD(GenFramebuffers, PFN_GGENFB, "glGenFramebuffers");
-    GL_LOAD(DeleteFramebuffers, PFN_GDELFB, "glDeleteFramebuffers");
-    GL_LOAD(BindFramebuffer, PFN_GBFB, "glBindFramebuffer");
-    GL_LOAD(FramebufferTexture2D, PFN_GFBT2D, "glFramebufferTexture2D");
-    GL_LOAD(FramebufferRenderbuffer, PFN_GFBRB, "glFramebufferRenderbuffer");
-    GL_LOAD(CheckFramebufferStatus, PFN_GCFS, "glCheckFramebufferStatus");
-    GL_LOAD(DrawBuffer, PFN_GDB, "glDrawBuffer");
-    GL_LOAD(DrawBuffers, PFN_GDBS, "glDrawBuffers");
-    GL_LOAD(ReadBuffer, PFN_GRB, "glReadBuffer");
-    GL_LOAD(GenRenderbuffers, PFN_GGENRB, "glGenRenderbuffers");
-    GL_LOAD(DeleteRenderbuffers, PFN_GDELRB, "glDeleteRenderbuffers");
-    GL_LOAD(BindRenderbuffer, PFN_GBRB, "glBindRenderbuffer");
-    GL_LOAD(RenderbufferStorage, PFN_GRBS, "glRenderbufferStorage");
-    GL_LOAD(BlitFramebuffer, PFN_GBLIT, "glBlitFramebuffer");
-    GL_LOAD(Flush, PFN_GFLUSH, "glFlush");
-    GL_LOAD(Finish, PFN_GFINISH, "glFinish");
-    ngl.EGLImageTargetTexture2D = (GD_ImageTargetTexture2D)egl_GetProcAddress("glEGLImageTargetTexture2DOES");
-    if (!ngl.EGLImageTargetTexture2D) {
-        nlog("native: missing glEGLImageTargetTexture2DOES");
-        return false;
-    }
-#undef GL_LOAD
-    egl_ready = true;
-    nlog("native: EGL %d.%d ready; desktop GL entry points loaded; fence_sync=%d",
-         major, minor, native_fence_sync);
-    return true;
-}
+    egl_dup_fence_fd = (GD_DupFence)egl_GetProcAddress("eglDupNativeFenceFDANDOID");
+    egl_destroy_sync = (GD_DestroySync&VvÅôvWE&ö4FG&W72‚&VvÄFW7G&÷•7–æ4´…""“°¢VvÅö6Æ–VçE÷v—E÷7–æ2Ò„tEô6Æ–VçEv—E7–æ2–VvÅôvWE&ö4FG&W72‚&VvÄ6Æ–VçEv—E7–æ4´…""“°¢7FF–26öç7B6†"æeµÒÒ$TtÅôäE$ô”EöæF—fUöfVæ6U÷7–æ2#°¢6öç7B6†"¢ÒW‡Bò7G'7G"†W‡BÂæb’¢åTÄÃ°¢æF—fUöfVæ6U÷7–æ2Òbb‡ÓÒW‡BÇÂ²ÓÒÓÒrr’b`¢‡·6—¦Vöb†æb’ÒÒÓÒrrÇÂ·6—¦Vöb†æb’ÒÒÓÒuÃr’b`¢VvÅö7&VFU÷7–æ2bbVvÅöGWöfVæ6UöfBbbVvÅöFW7G&÷•÷7–æ3°¢VvÅövWEöæF—fUö6Æ–VçEö'VffW"Ò„tEôvWDæF—fT6Æ–VçD'VffW"–VvÅôvWE&ö4FG&W72‚&VvÄvWDæF—fT6Æ–VçD'VffW$äE$ô”B"“°¢VvÅö7&VFUö–ÖvRÒ„tEô7&VFT–ÖvR–VvÅôvWE&ö4FG&W72‚&VvÄ7&VFT–ÖvT´…""“°¢VvÅöFW7G&÷•ö–ÖvRÒ„tEôFW7G&÷”–ÖvR–VvÅôvWE&ö4FG&W72‚&VvÄFW7G&÷”–ÖvT´…""“° ¢6FVf–æRtÅôÄôB†f–VÆBÂG—RÂæÖR’Fò²À¢ævÂæf–VÆBÒ‡G—R–VvÅôvWE&ö4FG&W72†æÖR“²À¢–b‚ævÂæf–VÆB’²æÆör‚&æF—fS¢Ö—76–ærW2"ÂæÖR“²&WGW&âfÇ6S²ÒÀ¢Òv†–ÆRƒ“°¢tÅôÄôB„vWE7G&–ærÂdåôu2Â&vÄvWE7G&–ær"“°¢tÅôÄôB„vWE7G&–æv’Âdåôu4’Â&vÄvWE7G&–æv’"“°¢tÅôÄôB„vWDW'&÷"ÂdåôtRÂ&vÄvWDW'&÷""“°¢tÅôÄôB„vWD–çFVvW'bÂdåôt•bÂ&vÄvWD–çFVvW'b"“°¢tÅôÄôB„—4Væ&ÆVBÂdåôt”RÂ&vÄ—4Væ&ÆVB"“°¢tÅôÄôB„Væ&ÆRÂdåôtS"Â&vÄVæ&ÆR"“°¢tÅôÄôB„F—6&ÆRÂdåôtS"Â&vÄF—6&ÆR"“°¢tÅôÄôB…f–Ww÷'BÂdåôubÂ&vÅf–Ww÷'B"“°¢tÅôÄôB…66—76÷"ÂdåôubÂ&vÅ66—76÷""“°¢tÅôÄôB…—†VÅ7F÷&V’Âdåôu5BÂ&vÅ—†VÅ7F÷&V’"“°¢tÅôÄôB„vVåFW‡GW&W2ÂdåôuDU‚Â&vÄvVåFW‡GW&W2"“°¢tÅôÄôB„FVÆWFUFW‡GW&W2ÂdåôtDTÅDU‚Â&vÄFVÆWFUFW‡GW&W2"“°¢tÅôÄôB„&–æEFW‡GW&RÂdåôt%BÂ&vÄ&–æEFW‡GW&R"“°¢tÅôÄôB…FW…&ÖWFW&’ÂdåôuD’Â&vÅFW…&ÖWFW&’"“°¢tÅôÄôB…FW„–ÖvS$BÂdåôuDS$BÂ&vÅFW„–ÖvS$B"“°¢tÅôÄôB„vVäg&ÖV'VffW'2ÂdåôttTäd"Â&vÄvVäg&ÖV'VffW'2"“°¢tÅôÄôB„FVÆWFTg&ÖV'VffW'2ÂdåôtDTÄd"Â&vÄFVÆWFTg&ÖV'VffW'2"“°¢tÅôÄôB„&–æDg&ÖV'VffW"Âdåôt$d"Â&vÄ&–æDg&ÖV'VffW""“°¢tÅôÄôB„g&ÖV'VffW%FW‡GW&S$BÂdåôtd%C$BÂ&vÄg&ÖV'VffW%FW‡GW&S$B"“°¢tÅôÄôB„g&ÖV'VffW%&VæFW&'VffW"Âdåôtd%$"Â&vÄg&ÖV'VffW%&VæFW&'VffW""“°¢tÅôÄôB„6†V6´g&ÖV'VffW%7FGW2Âdåôt4e2Â&vÄ6†V6´g&ÖV'VffW%7FGW2"“°¢tÅôÄôB„G&t'VffW"ÂdåôtD"Â&vÄG&t'VffW""“°¢tÅôÄôB„G&t'VffW'2ÂdåôtD%2Â&vÄG&t'VffW'2"“°¢tÅôÄôB…&VD'VffW"Âdåôu$"Â&vÅ&VD'VffW""“°¢tÅôÄôB„vVå&VæFW&'VffW'2ÂdåôttTå$"Â&vÄvVå&VæFW&'VffW'2"“°¢tÅôÄôB„FVÆWFU&VæFW&'VffW'2ÂdåôtDTÅ$"Â&vÄFVÆWFU&VæFW&'VffW'2"“°¢tÅôÄôB„&–æE&VæFW&'VffW"Âdåôt%$"Â&vÄ&–æE&VæFW&'VffW""“°¢tÅôÄôB…&VæFW&'VffW%7F÷&vRÂdåôu$%2Â&vÅ&VæFW&'VffW%7F÷&vR"“°¢tÅôÄôB„&Æ—Dg&ÖV'VffW"Âdåôt$Ä•BÂ&vÄ&Æ—Dg&ÖV'VffW""“°¢tÅôÄôB„fÇW6‚ÂdåôtdÅU4‚Â&vÄfÇW6‚"“°¢tÅôÄôB„f–æ—6‚Âdåôtd”ä•4‚Â&vÄf–æ—6‚"“°¢ævÂäTtÄ–ÖvUF&vWEFW‡GW&S$BÒ„tEô–ÖvUF&vWEFW‡GW&S$B–VvÅôvWE&ö4FG&W72‚&vÄTtÄ–ÖvUF&vWEFW‡GW&S$DôU2"“°¢–b‚ævÂäTtÄ–ÖvUF&vWEFW‡GW&S$B’°¢æÆör‚&æF—fS¢Ö—76–ærvÄTtÄ–ÖvUF&vWEFW‡GW&S$DôU2"“°¢&WGW&âfÇ6S°¢Ğ¢7VæFVbtÅôÄô@¢VvÅ÷&VG’ÒG'VS°¢æÆör‚&æF—fS¢TtÂVBâVB&VG“²FW6·F÷tÂVçG'’ö–çG2ÆöFVC²fVæ6U÷7–æ3ÒVB"À¢Ö¦÷"ÂÖ–æ÷"ÂæF—fUöfVæ6U÷7–æ2“°¢&WGW&âG'VS°§Ğ
