@@ -21,6 +21,9 @@ extern __GLXextFuncPtr dbg_orig_glXGetProcAddress(const GLubyte* procName);
 #undef glXMakeCurrent
 #undef glXMakeContextCurrent
 #undef glXCreatePbuffer
+#undef glBindFramebuffer
+
+GD_PUBLIC void GL_APIENTRY glBindFramebuffer(GLenum target, GLuint framebuffer);
 
 /* Winlator's default env turns Mesa's GL thread on. Our swap path calls Mesa
  * directly for the blit and fence, so disable it before Mesa loads. */
@@ -119,9 +122,21 @@ GD_PUBLIC void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     dbg_set_stage("swap:idle");
 }
 
+GD_PUBLIC void GL_APIENTRY glBindFramebufferEXT(GLenum target, GLuint framebuffer) {
+    glBindFramebuffer(target, framebuffer);
+}
+
+GD_PUBLIC void GL_APIENTRY glBindFramebufferARB(GLenum target, GLuint framebuffer) {
+    glBindFramebuffer(target, framebuffer);
+}
+
 GD_PUBLIC __GLXextFuncPtr glXGetProcAddress(const GLubyte* procName) {
     if (!procName) return NULL;
     dbg_start();
+    if (strcmp((const char*)procName, "glBindFramebuffer") == 0 ||
+        strcmp((const char*)procName, "glBindFramebufferEXT") == 0 ||
+        strcmp((const char*)procName, "glBindFramebufferARB") == 0)
+        return (__GLXextFuncPtr)glBindFramebuffer;
     void* traced = dbg_gl_proc((const char*)procName);
     __GLXextFuncPtr r = traced ? (__GLXextFuncPtr)traced : dbg_orig_glXGetProcAddress(procName);
     const char* nm = (const char*)procName;
