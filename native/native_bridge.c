@@ -59,7 +59,7 @@ GD_PUBLIC Bool glXMakeCurrent(Display* dpy, GLXDrawable draw, GLXContext c) {
 
 GD_PUBLIC GLXPbuffer glXCreatePbuffer(Display* dpy, GLXFBConfig config, const int* attrs) {
     GLXPbuffer r = dbg_orig_glXCreatePbuffer(dpy, config, attrs);
-    nlog("diag: createPbuffer tid=%d id=%lu attrs0=%d", (int)gettid(), (int)(unsigned long)r, attrs ? attrs[0] : 0);
+    nlog("diag: createPbuffer tid=%d id=%lu attrs0=%d", (int)gettid(), (unsigned long)r, attrs ? attrs[0] : 0);
     return r;
 }
 
@@ -123,8 +123,24 @@ GD_PUBLIC __GLXextFuncPtr glXGetProcAddress(const GLubyte* procName) {
     if (!procName) return NULL;
     dbg_start();
     void* traced = dbg_gl_proc((const char*)procName);
-    if (traced) return (__GLXextFuncPtr)traced;
-    return dbg_orig_glXGetProcAddress(procName);
+    __GLXextFuncPtr r = traced ? (__GLXextFuncPtr)traced : dbg_orig_glXGetProcAddress(procName);
+    const char* nm = (const char*)procName;
+    if (strncmp(nm, "gl", 2) == 0 || strncmp(nm, "egl", 3) == 0) {
+        static char seen[400][64];
+        static unsigned nseen, calls;
+        calls++;
+        char key[64];
+        snprintf(key, sizeof(key), "%s", nm);
+        int known = 0;
+        for (unsigned i = 0; i < nseen; i++) if (strcmp(seen[i], key) == 0) { known = 1; break; }
+        if (!known && nseen < 400) {
+            strncpy(seen[nseen], key, sizeof(seen[0]) - 1);
+            seen[nseen][sizeof(seen[0]) - 1] = 0;
+            nseen++;
+            nlog("diag: glproc #%u %s -> %s", calls, key, r ? "ok" : "NULL");
+        }
+    }
+    return r;
 }
 
 GD_PUBLIC __GLXextFuncPtr glXGetProcAddressARB(const GLubyte* procName) {
