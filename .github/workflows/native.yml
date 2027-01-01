@@ -73,6 +73,7 @@ jobs:
           fi
           PC_DIR=$(dirname "$PC")
           LIB_DIR=$(dirname "$PC_DIR")
+          PREFIX=$(dirname "$LIB_DIR")
           export PKG_CONFIG_PATH="$PC_DIR:${PKG_CONFIG_PATH}"
           export LD_LIBRARY_PATH="$LIB_DIR:${LD_LIBRARY_PATH}"
           echo "PKG_CONFIG_PATH=$PC_DIR:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
@@ -105,7 +106,7 @@ jobs:
           cp ../native/native_glstubs.c src/mesa/glapi/glapi/native_glstubs.c
           sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true/' build.sh
           sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
-          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections -funroll-loops' -Dcpp_args='-O3 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections -funroll-loops' -Dc_link_args='-flto=thin -Wl,--gc-sections -Wl,--icf=safe -Wl,-O1' -Dcpp_link_args='-flto=thin -Wl,--gc-sections -Wl,--icf=safe -Wl,-O1'/" build.sh
+          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -fomit-frame-pointer -fno-math-errno' -Dcpp_args='-O3 -fomit-frame-pointer -fno-math-errno'/" build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
           ninja -C build-android src/mesa/glapi/glapi/libglnative.a
           ls -l build-android/stripped dist build-android/src/mesa/glapi/glapi/libglnative.a
