@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Small follow-up fixes for the Mesa 27 kbase port.
+
+Run on the Mesa tree after mesa27_kbase.patch and mesa_patch.py.
+"""
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
+
+def edit(rel, old, new):
+    p = root / rel
+    s = p.read_text()
+    if old not in s:
+        raise SystemExit(f"fixups: missing pattern in {rel}: {old[:80]!r}")
+    p.write_text(s.replace(old, new, 1))
+
+# pan_bo.h only has a forward declaration of struct panfrost_device, so the
+# kbase branch of panfrost_bo_wait cannot live in the header. Move the whole
+# function to pan_bo.c.
+edit("src/gallium/drivers/panfrost/pan_bo.h",
+     """static inline bool
+panfrost_bo_wait(struct panfrost_bo *bo, int64_t timeout_ns, bool wait_readers)
+{
+   PAN_TRACE_FUNC(PAN_TRACE_GL_BO);
+
+   if (pan_kmod_dev_is_kbase(bo->dev->kmod.dev)) {
+      if (!bo->gpu_access)
+         return true;
+      if (!wait_readers && !(bo->gpu_access & (1u << 1)))
+         return true;
+      const int64_t now = os_time_get_nano();
+      const int64_t abs = timeout_ns >= INT64_MAX - now ? INT64_MAX : now + timeout_ns;
+      if (!pan_kmod_kbase_wait_seq_timeout(bo->dev->kmod.dev, bo->kbase_seq, abs))
+         return false;
+      bo->gpu_access = 0;
+      return true;
+   }
+
+   return pan_kmod_bo_wait(bo->kmod_bo, timeout_ns, !wait_readers);
+}""",
+     "bool panfrost_bo_wait(struct panfrost_bo *bo, int64_t timeout_ns, bool wait_readers);")
+
+edit("src/gallium/drivers/panfrost/pan_bo.c",
+     '#include "util/u_math.h"\n',
+     '''#include "util/u_math.h"
+
+bool
+panfrost_bo_wait(struct panfrost_bo *bo, int64_t timeout_ns, bool wait_readers)
+{
+   PAN_TRACE_FUNC(PAN_TRACE_GL_BO);
+
+   if (pan_kmod_dev_is_kbase(bo->dev->kmod.dev)) {
+      if (!bo->gpu_access)
+         return true;
+      if (!wait_readers && !(bo->gpu_access & (1u << 1)))
+         return true;
+      const int64_t now = os_time_get_nano();
+      const int64_t abs = timeout_ns >= INT64_MAX - now ? INT64_MAX : now + timeout_ns;
+      if (!pan_kmod_kbase_wait_seq_timeout(bo->dev->kmod.dev, bo->kbase_seq, abs))
+         return false;
+      bo->gpu_access = 0;
+      return true;
+   }
+
+   return pan_kmod_bo_wait(bo->kmod_bo, timeout_ns, !wait_readers);
+}
+''')
+
+print("mesa27 fixups applied to", root)
