@@ -99,7 +99,7 @@ jobs:
           cp ../native/native_glstubs.c src/mesa/glapi/glapi/native_glstubs.c
           sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true/' build.sh
           sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
-          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections' -Dcpp_args='-O3 -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections' -Dc_link_args='-Wl,--gc-sections -Wl,--icf=safe' -Dcpp_link_args='-Wl,--gc-sections -Wl,--icf=safe'/" build.sh
+          sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections -funroll-loops' -Dcpp_args='-O3 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-semantic-interposition -fno-plt -ffunction-sections -fdata-sections -funroll-loops' -Dc_link_args='-flto=thin -Wl,--gc-sections -Wl,--icf=safe -Wl,-O1' -Dcpp_link_args='-flto=thin -Wl,--gc-sections -Wl,--icf=safe -Wl,-O1'/" build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
           ninja -C build-android src/mesa/glapi/glapi/libglnative.a
           ls -l build-android/stripped dist build-android/src/mesa/glapi/glapi/libglnative.a
@@ -259,14 +259,14 @@ jobs:
           }
           EOF
           CC=/opt/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
-          CFLAGS="-fPIC -O3 -fomit-frame-pointer -D_GNU_SOURCE -I$PWD/native"
+          CFLAGS="-fPIC -O3 -flto=thin -fomit-frame-pointer -D_GNU_SOURCE -I$PWD/native"
           "$CC" -fPIC -O2 -fvisibility=hidden -c puff.c -o puff.o
           "$CC" -fPIC -O2 -fvisibility=hidden -c panfrost_bundle.c -o panfrost_bundle.o
           "$CC" $CFLAGS -c native/native_bridge.c -o native_bridge.o
           "$CC" $CFLAGS -c native/x11_wire.c -o x11_wire.o
           "$CC" $CFLAGS -c native/displayx_wire.c -o displayx_wire.o
           mkdir -p bridge
-          "$CC" -shared -fPIC -pthread -Wl,-soname,libGL.so.1 -Wl,--gc-sections -Wl,--icf=safe \
+          "$CC" -shared -fPIC -pthread -flto=thin -Wl,-soname,libGL.so.1 -Wl,--gc-sections -Wl,--icf=safe \
             -o bridge/libGL.so.1 \
             native_bridge.o x11_wire.o displayx_wire.o panfrost_bundle.o puff.o \
             bundle/egl.o bundle/gles.o bundle/dri.o \

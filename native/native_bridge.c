@@ -15,12 +15,6 @@ extern __GLXextFuncPtr dbg_orig_glXGetProcAddress(const GLubyte* procName);
 
 GD_PUBLIC void GL_APIENTRY glBindFramebuffer(GLenum target, GLuint framebuffer);
 
-/* Winlator's default env turns Mesa's GL thread on. Our swap path calls Mesa
- * directly for the blit and fence, so disable it before Mesa loads. */
-__attribute__((constructor)) static void native_bridge_no_glthread(void) {
-    setenv("mesa_glthread", "false", 1);
-}
-
 GD_PUBLIC void GL_APIENTRY glBindFramebuffer(GLenum target, GLuint framebuffer) {
     dbg_orig_glBindFramebuffer(target, framebuffer);
 }

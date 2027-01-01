@@ -149,6 +149,19 @@ static Frame* acquire_frame(NativeDrawable* p, unsigned* out_slot) {
     return NULL;
 }
 
+/* Non-blocking: pick a free frame now or return NULL. Never waits in swap. */
+static Frame* try_acquire_frame(NativeDrawable* p, unsigned* out_slot) {
+    drain_events(p, 0);
+    for (unsigned off = 0; off < 6; off++) {
+        unsigned slot = (p->nextSlot + off) % 6;
+        Frame* f = p->frames[slot];
+        if (!f) f = frame_create(p, slot);
+        if (!f) continue;
+        if (!f->busy) { *out_slot = slot; return f; }
+    }
+    return NULL;
+}
+
 static void open_displayx(NativeDrawable* p) {
     p->dx = gd_displayx_open();
     p->dxCreated = false;
@@ -235,6 +248,8 @@ static bool copy_to_output(GLXContext c, GDTarget* output) {
 
 static int create_present_fence_fd(void) {
     if (!native_fence_sync || !egl_dpy) return -1;
+    /* Submit queued GL (including any GL-thread batch) before the fence. */
+    ngl.Flush();
     EGLSyncKHR sync = egl_create_sync(egl_dpy, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
     if (!sync || sync == EGL_NO_SYNC_KHR) return -1;
     ngl.Flush();
@@ -315,9 +330,9 @@ static int swap_buffers(Display* dpy, GLXDrawable id) {
         frame = p->frames[slot];
         need_copy = false;
     } else {
-        frame = acquire_frame(p, &slot);
+        frame = try_acquire_frame(p, &slot);
         if (!frame) {
-            nlog("native: no free frame for window %lu", (unsigned long)p->window);
+            /* All buffers still in use: skip this present instead of waiting. */
             goto out;
         }
     }
@@ -356,7 +371,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id) {
         submitted = 1;
         if (p->direct) {
             unsigned nslot = 0;
-            Frame* nf = acquire_frame(p, &nslot);
+            Frame* nf = try_acquire_frame(p, &nslot);
             if (nf) {
                 p->activeSlot = (int)nslot;
                 p->render = nf->target;
