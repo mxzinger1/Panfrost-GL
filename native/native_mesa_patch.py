@@ -157,17 +157,26 @@ struct kbase_zombie {
 
 static pthread_mutex_t kbase_zombie_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct list_head kbase_zombies = { .prev = &kbase_zombies, .next = &kbase_zombies };
+static int kbase_zombie_count;
+
+#define KBASE_REAP_BATCH 8
 
 void
 panfrost_bo_reap_kbase(struct panfrost_device *dev, bool wait)
 {
    if (!dev->kmod.dev || !pan_kmod_dev_is_kbase(dev->kmod.dev))
       return;
+   /* Fast path: no zombies queued, so allocations skip the lock. */
+   if (!wait && __atomic_load_n(&kbase_zombie_count, __ATOMIC_RELAXED) == 0)
+      return;
 
    struct list_head done;
    list_inithead(&done);
+   unsigned reaped = 0;
    pthread_mutex_lock(&kbase_zombie_lock);
    list_for_each_entry_safe(struct kbase_zombie, z, &kbase_zombies, link) {
+      if (!wait && reaped >= KBASE_REAP_BATCH)
+         break;
       struct panfrost_bo *bo = z->bo;
       if (bo->dev != dev)
          continue;
@@ -176,6 +185,8 @@ panfrost_bo_reap_kbase(struct panfrost_device *dev, bool wait)
          continue;
       list_del(&z->link);
       list_addtail(&z->link, &done);
+      __atomic_sub_fetch(&kbase_zombie_count, 1, __ATOMIC_RELAXED);
+      reaped++;
    }
    pthread_mutex_unlock(&kbase_zombie_lock);
 
@@ -198,6 +209,7 @@ panfrost_bo_free(struct panfrost_bo *bo)
             z->bo = bo;
             pthread_mutex_lock(&kbase_zombie_lock);
             list_addtail(&z->link, &kbase_zombies);
+            __atomic_add_fetch(&kbase_zombie_count, 1, __ATOMIC_RELAXED);
             pthread_mutex_unlock(&kbase_zombie_lock);
             return;
          }
