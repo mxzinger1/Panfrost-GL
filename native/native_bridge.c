@@ -122,14 +122,6 @@ GD_PUBLIC void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     dbg_set_stage("swap:idle");
 }
 
-GD_PUBLIC void GL_APIENTRY glBindFramebufferEXT(GLenum target, GLuint framebuffer) {
-    glBindFramebuffer(target, framebuffer);
-}
-
-GD_PUBLIC void GL_APIENTRY glBindFramebufferARB(GLenum target, GLuint framebuffer) {
-    glBindFramebuffer(target, framebuffer);
-}
-
 GD_PUBLIC __GLXextFuncPtr glXGetProcAddress(const GLubyte* procName) {
     if (!procName) return NULL;
     dbg_start();
