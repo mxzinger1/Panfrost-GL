@@ -89,8 +89,8 @@ jobs:
       - name: Fetch Mesa 27 kbase sources and patches
         run: |
           set -euo pipefail
-          cat mesa27/kbase.patch.b64.part* | gzip -dc | base64 -d > mesa27_kbase.patch
-          cat mesa27/mesa_patch.py.b64.part* | gzip -dc | base64 -d > mesa27/mesa_patch.py
+          cat mesa27/kbase.patch.b64.part* | base64 -d | gzip -dc > mesa27_kbase.patch
+          cat mesa27/mesa_patch.py.b64.part* | base64 -d | gzip -dc > mesa27/mesa_patch.py
           echo "67084b560d3642ed4b490b09c362c6eb6fa4d675d758d279a9f8ed92f5052de6  mesa27_kbase.patch" | sha256sum -c -
           echo "3afaca1273ff9b899a837cfb9001f6cc5b0657ecbd204f5b12890e1563df1d2b  mesa27/mesa_patch.py" | sha256sum -c -
           git init mesa-src
