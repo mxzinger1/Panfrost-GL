@@ -59,7 +59,7 @@ GD_PUBLIC Bool glXMakeCurrent(Display* dpy, GLXDrawable draw, GLXContext c) {
 
 GD_PUBLIC GLXPbuffer glXCreatePbuffer(Display* dpy, GLXFBConfig config, const int* attrs) {
     GLXPbuffer r = dbg_orig_glXCreatePbuffer(dpy, config, attrs);
-    nlog("diag: createPbuffer tid=%d id=%lu attrs0=%d", (int)gettid(), (unsigned long)r, attrs ? attrs[0] : 0);
+    nlog("diag: createPbuffer tid=%d id=%lu attrs0=%d", (int)gettid(), (int)(unsigned long)r, attrs ? attrs[0] : 0);
     return r;
 }
 
