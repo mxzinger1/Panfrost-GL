@@ -127,6 +127,7 @@ struct NativeDrawable {
     GDDisplayX* dx;
     uint8_t dxId;
     bool dxCreated, dxNeedsReset;
+    bool dxErrorLogged, wireErrorLogged;
     uint64_t dxPresentId;
     Frame* frames[6];
     unsigned nextSlot;
@@ -174,22 +175,12 @@ static pthread_mutex_t glx_lock = PTHREAD_MUTEX_INITIALIZER;
 static GDDisplay* displays;
 static GLXContext contexts;
 static unsigned next_token;
-static pthread_key_t current_key;
-static pthread_once_t key_once = PTHREAD_ONCE_INIT;
+/* One TLS slot per thread: wrapped GL entry points read it on every call. */
+static _Thread_local GLXContext tls_current;
 
-static void make_key(void) { pthread_key_create(&current_key, NULL); }
-static GLXContext current_locked(void) {
-    pthread_once(&key_once, make_key);
-    return (GLXContext)pthread_getspecific(current_key);
-}
-static void set_current_locked(GLXContext c) {
-    pthread_once(&key_once, make_key);
-    pthread_setspecific(current_key, c);
-}
-static GLXContext current_ctx(void) {
-    pthread_once(&key_once, make_key);
-    return (GLXContext)pthread_getspecific(current_key);
-}
+static inline GLXContext current_locked(void) { return tls_current; }
+static inline void set_current_locked(GLXContext c) { tls_current = c; }
+static inline GLXContext current_ctx(void) { return tls_current; }
 
 static uint64_t mono_ns(void) {
     struct timespec ts;

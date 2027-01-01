@@ -61,6 +61,7 @@ static void dx_disable(NativeDrawable* p) {
     p->dx = NULL;
     p->dxCreated = false;
     p->dxNeedsReset = false;
+    p->dxErrorLogged = false;
 }
 
 static void dx_teardown(NativeDrawable* p) {
@@ -149,9 +150,9 @@ static Frame* acquire_frame(NativeDrawable* p, unsigned* out_slot) {
     return NULL;
 }
 
-/* Non-blocking: pick a free frame now or return NULL. Never waits in swap. */
+/* Non-blocking: pick a free frame now or return NULL. Never waits in swap.
+ * Callers drain events once; only inspect the current busy flags here. */
 static Frame* try_acquire_frame(NativeDrawable* p, unsigned* out_slot) {
-    drain_events(p, 0);
     for (unsigned off = 0; off < 6; off++) {
         unsigned slot = (p->nextSlot + off) % 6;
         Frame* f = p->frames[slot];
@@ -248,10 +249,10 @@ static bool copy_to_output(GLXContext c, GDTarget* output) {
 
 static int create_present_fence_fd(void) {
     if (!native_fence_sync || !egl_dpy) return -1;
-    /* Submit queued GL (including any GL-thread batch) before the fence. */
-    ngl.Flush();
     EGLSyncKHR sync = egl_create_sync(egl_dpy, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
     if (!sync || sync == EGL_NO_SYNC_KHR) return -1;
+    /* Creating the sync inserts it into the GL command stream, so one flush
+     * submits queued GL and signals the fence after that work completes. */
     ngl.Flush();
     int fd = -1;
     if (!egl_dup_fence_fd(egl_dpy, sync, &fd)) fd = -1;
@@ -394,10 +395,29 @@ static int swap_buffers(Display* dpy, GLXDrawable id) {
         (p->pendingWidth != p->width || p->pendingHeight != p->height))
         resize_drawable(p, p->pendingWidth, p->pendingHeight, p->depth, c);
 out:
-    if (p && p->dx && gd_displayx_error(p->dx)[0])
-        nlog("native: DisplayX error: %s", gd_displayx_error(p->dx));
-    if (p && p->wire && gd_wire_error(p->wire)[0])
-        nlog("native: X11 present error: %s", gd_wire_error(p->wire));
+    /* Log each error once, not on every present while it persists. */
+    if (p && p->dx) {
+        const char* err = gd_displayx_error(p->dx);
+        if (err && err[0]) {
+            if (!p->dxErrorLogged) {
+                p->dxErrorLogged = true;
+                nlog("native: DisplayX error: %s", err);
+            }
+        } else {
+            p->dxErrorLogged = false;
+        }
+    }
+    if (p && p->wire) {
+        const char* err = gd_wire_error(p->wire);
+        if (err && err[0]) {
+            if (!p->wireErrorLogged) {
+                p->wireErrorLogged = true;
+                nlog("native: X11 present error: %s", err);
+            }
+        } else {
+            p->wireErrorLogged = false;
+        }
+    }
     pthread_mutex_unlock(&glx_lock);
     return submitted;
 }
