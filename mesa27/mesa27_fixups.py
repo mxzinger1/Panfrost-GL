@@ -94,4 +94,10 @@ if logc.exists():
     else:
         print("fixups: log.c pattern not found, skip append fix")
 
+# Increase the number of batch slots. This reduces "Flushing batch due to
+# seqnum overflow" on scenes that use many render targets.
+edit("src/gallium/drivers/panfrost/pan_context.h",
+     "#define PAN_MAX_BATCHES        32",
+     "#define PAN_MAX_BATCHES        64")
+
 print("mesa27 fixups applied to", root)
