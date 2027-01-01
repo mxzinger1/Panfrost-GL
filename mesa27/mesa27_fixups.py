@@ -106,4 +106,22 @@ edit("src/gallium/drivers/panfrost/pan_resource.h",
      "#define LAYOUT_CONVERT_THRESHOLD 8",
      "#define LAYOUT_CONVERT_THRESHOLD 2")
 
+# Enable Mesa glthread on Panfrost: report thread-safe unsynchronized maps.
+edit("src/gallium/drivers/panfrost/pan_screen.c",
+     "   /* We hard-code this value as it is dictated by driver uAPI */\n"
+     "   caps->max_label_length = 4096;\n",
+     "   /* We hard-code this value as it is dictated by driver uAPI */\n"
+     "   caps->max_label_length = 4096;\n"
+     "   /* Let Mesa run glthread; maps are made safe in pan_resource.c. */\n"
+     "   if (!getenv(\"PAN_NO_GLTHREAD\")) {\n"
+     "      caps->map_unsynchronized_thread_safe = true;\n"
+     "      caps->allow_mapped_buffers_during_execution = true;\n"
+     "   }\n")
+
+# Make unsynchronized buffer maps thread-safe for glthread.
+edit("src/gallium/drivers/panfrost/pan_resource.c",
+     "   struct panfrost_transfer *transfer = rzalloc(pctx, struct panfrost_transfer);\n",
+     "   struct panfrost_transfer *transfer = rzalloc(\n"
+     "      usage & PIPE_MAP_THREAD_SAFE ? NULL : pctx, struct panfrost_transfer);\n")
+
 print("mesa27 fixups applied to", root)

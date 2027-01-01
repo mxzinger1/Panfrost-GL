@@ -93,7 +93,10 @@ static bool debug_log_on(void) {
     return debug_log_state == 1;
 }
 
-static void __attribute__((constructor)) debug_log_init(void) { debug_log_on(); }
+static void __attribute__((constructor)) debug_log_init(void) {
+    if (!getenv("PAN_NO_GLTHREAD")) setenv("mesa_glthread", "true", 0);
+    debug_log_on();
+}
 
 static void nlog(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 static void nlog(const char* fmt, ...) {
@@ -211,7 +214,7 @@ struct NativeGL {
     PFN_GDB DrawBuffer;
     PFN_GDBS DrawBuffers;
     PFN_GRB ReadBuffer;
-    PFN_GGENRB GenRenderbuffers;
+    PFN_GGENRB GenFramebuffers;
     PFN_GDELRB DeleteRenderbuffers;
     PFN_GBRB BindRenderbuffer;
     PFN_GRBS RenderbufferStorage;
@@ -236,7 +239,7 @@ static EGLDisplay load_egl_handle(void) {
     }
 #define EGL_LOAD(name, type) do { \
         egl_##name = (type)dlsym(handle, "egl" #name); \
-        if (!egl_##name) { nlog("native: missing egl%s", #name); return NULL; } \
+        if (!egl_##name) { nlog("native: missing egl%s", #name); return false; } \
     } while (0);
     EGL_API_LIST(EGL_LOAD)
 #undef EGL_LOAD
