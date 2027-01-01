@@ -67,4 +67,17 @@ panfrost_bo_wait(struct panfrost_bo *bo, int64_t timeout_ns, bool wait_readers)
 }
 ''')
 
+# Mesa 27 refuses desktop OpenGL in EGL on Android builds. The native bridge
+# needs EGL_OPENGL_API and EGL_OPENGL_BIT, so allow it again.
+edit("src/egl/main/eglcurrent.h",
+     """#if HAVE_OPENGL && !defined(HAVE_ANDROID_PLATFORM)
+   /* OpenGL is not a valid/supported API on Android */
+   if (api == EGL_OPENGL_API)
+      return true;
+#endif""",
+     """#if HAVE_OPENGL
+   if (api == EGL_OPENGL_API)
+      return true;
+#endif""")
+
 print("mesa27 fixups applied to", root)
