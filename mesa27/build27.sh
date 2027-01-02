@@ -29,11 +29,9 @@ for fixup in ../mesa27_fixups.py ../mesa27/mesa27_fixups.py; do
 done
 
 # Fold whole MSAA resolves into the batch write-back (Bifrost v7).
-RESOLVE_PATCH="../mesa27/0013-panfrost-fold-whole-MSAA-resolves-into-the-batch-write-back.patch.b64"
+RESOLVE_PATCH="../mesa27/0013-panfrost-fold-whole-MSAA-resolves-into-the-batch-write-back.patch.gz"
 if [ -f "$RESOLVE_PATCH" ]; then
-   base64 -d "$RESOLVE_PATCH" | gzip -dc > /tmp/panfrost_0013.patch
-   git apply /tmp/panfrost_0013.patch
-   rm -f /tmp/panfrost_0013.patch
+   gzip -dc "$RESOLVE_PATCH" | git apply
 fi
 
 NDK="${1:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
