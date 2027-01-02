@@ -62,6 +62,30 @@ for tool in meson ninja python3 pkg-config flex bison; do
    fi
 done
 
+# Kraid is Mesa's shader compiler for Valhall v9 and newer (Mali-G57).
+# It is the default on those GPUs when Mesa is built with panfrost-rust=true.
+# Enable it when Rust, bindgen and the Android arm64 Rust target are ready.
+export PATH="$HOME/.cargo/bin:$PATH"
+export LIBCLANG_PATH="${LIBCLANG_PATH:-/usr/lib/llvm-18/lib}"
+PAN_RUST=false
+if command -v rustc >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1; then
+   RUST_VER=$(rustc --version | cut -d' ' -f2)
+   if [ "$(printf '%s\n' 1.85 "$RUST_VER" | sort -V | head -n1)" != "1.85" ] && command -v rustup >/dev/null 2>&1; then
+      rustup update stable >/dev/null 2>&1 || true
+   fi
+   if command -v rustup >/dev/null 2>&1; then
+      rustup target add aarch64-linux-android >/dev/null 2>&1 || true
+   fi
+   if ! command -v bindgen >/dev/null 2>&1; then
+      cargo install --locked bindgen-cli --version 0.71.1 >/dev/null 2>&1 || true
+   fi
+   RUSTLIB=$(rustc --print target-libdir --target aarch64-linux-android 2>/dev/null || true)
+   if command -v bindgen >/dev/null 2>&1 && ls "$RUSTLIB"/libstd-*.rlib >/dev/null 2>&1; then
+      PAN_RUST=true
+   fi
+fi
+echo "Kraid (panfrost-rust): $PAN_RUST"
+
 # --- stage 1: host tools ----------------------------------------------------------------------
 HOSTB=build-host
 if [ ! -f "$HOSTB/build.ninja" ]; then
@@ -94,11 +118,13 @@ cpp = '$BIN/aarch64-linux-android31-clang++'
 ar = '$BIN/llvm-ar'
 strip = '$BIN/llvm-strip'
 pkg-config = 'pkg-config'
+rust = ['rustc', '--target', 'aarch64-linux-android']
 
 [properties]
 # Keep the host's .pc files out of the cross build.
 pkg_config_libdir = ['$PWD/$BUILD/pkgconfig-empty']
 cpp_link_args = ['-static-libstdc++']
+bindgen_clang_arguments = ['-target', 'aarch64-linux-android31', '--sysroot', '$NDK/toolchains/llvm/prebuilt/$HOST/sysroot']
 
 [host_machine]
 system = 'android'
@@ -120,6 +146,10 @@ if [ ! -f "$BUILD/build.ninja" ]; then
       -Dpanfrost-rust=false \
       -Dallow-fallback-for=libdrm,perfetto --force-fallback-for=expat,libdrm,zlib \
       -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static
+fi
+
+if [ "$PAN_RUST" = true ]; then
+   meson configure "$BUILD" -Dpanfrost-rust=true
 fi
 
 LIBS="src/egl/libEGL_mesa.so src/gallium/targets/dri/libgallium_dri.so
