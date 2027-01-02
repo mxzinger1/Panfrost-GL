@@ -4,7 +4,17 @@ import base64, gzip
 from pathlib import Path
 
 d = Path(__file__).resolve().parent
-parts = ("mesa27_g52.b64.0", "mesa27_g52.b64.1", "mesa27_g52.b64.2", "mesa27_g52.b64.3")
-payload = "".join((d / p).read_text() for p in parts)
-exec(compile(gzip.decompress(base64.b64decode(payload)), "mesa27_g52_real.py", "exec"),
-     {"__name__": "__main__"})
+
+
+def load(prefix):
+    i = 0
+    payload = ""
+    while (d / f"{prefix}.{i}").exists():
+        payload += (d / f"{prefix}.{i}").read_text()
+        i += 1
+    return gzip.decompress(base64.b64decode(payload))
+
+
+g = {"__name__": "__main__"}
+exec(compile(load("mesa27_g52.b64"), "mesa27_g52_real.py", "exec"), g)
+exec(compile(load("mesa27_g52_hr.b64"), "mesa27_g52_hr_real.py", "exec"), g)
