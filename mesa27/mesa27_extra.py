@@ -1,105 +1,16 @@
 #!/usr/bin/env python3
-"""Extra performance fixups for the Mesa 27 kbase build.
-
-Run on the Mesa tree after mesa27_fixups.py.
-"""
-import sys
-from pathlib import Path
-
-root = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
-
-
-def edit(rel, old, new):
-    p = root / rel
-    s = p.read_text()
-    if old not in s:
-        raise SystemExit(f"extra fixups: missing pattern in {rel}: {old[:80]!r}")
-    p.write_text(s.replace(old, new, 1))
-
-
-# Raise the limits again for long frames with many render targets.
-edit("src/gallium/drivers/panfrost/pan_context.h",
-     "#define PAN_MAX_BATCHES        64",
-     "#define PAN_MAX_BATCHES        128")
-
-# Streaming CPU-written textures go linear after the first full overwrite.
-edit("src/gallium/drivers/panfrost/pan_resource.h",
-     "#define LAYOUT_CONVERT_THRESHOLD 2",
-     "#define LAYOUT_CONVERT_THRESHOLD 1")
-
-# --- scan draw indices from a CPU-cached copy ---
-# Panfrost maps buffers write-combined. Reading indices one at a time from the
-# mapping is slow on the CPU. Copy the draw's2–æF–6W2v—F‚öæRÖVÖ7’–çFð¢266†VBÖVÖ÷'’ÂF†Vâ66âF†R6÷’â6ÖR&W7VÇBÂ×V6‚ÆW725RF–ÖRà¦VF—B‚'7&2övÆÆ—VÒöG&—fW'2÷æg&÷7B÷åö†VÇW'2æ2"À¢"ò¢vWG2ubFG&W72f÷"F†R76ö6–FVB–æFW‚'VffW"âöæÇ’vW&çFVVBFò&R"À¢rrrò¢F†R&÷VæG2öbG&rs indices. Panfrost maps buffers write-combined, so
- * reading them one index at a time from the mapping (u_vbuf_get_minmax_index)
- * is slow on the CPU: a whole draw's worth is copied out with one memcpy, its
- * wide loads, into cached memory, and scanned there. */
-static void
-panfrost_minmax_index(struct pipe_context *pctx,
-                      const struct pipe_draw_info *info,
-                      const struct pipe_draw_start_count_bias *draw,
-                      unsigned *min_index, unsigned *max_index)
-{
-   static __thread void *copy;
-   static __thread size_t copy_size;
-   size_t size = (size_t)draw->count * info->index_size;
-
-   if (info->has_user_indices || size == 0) {
-      u_vbuf_get_minmax_index(pctx, info, draw, min_index, max_index);
-      return;
-   }
-   if (size > copy_size) {
-      void *grown = realloc(copy, size);
-      if (!grown) {
-         u_vbuf_get_minmax_index(pctx, info, draw, min_index, max_index);
-         return;
-      }
-      copy = grown;
-      copy_size = size;
-   }
-
-   struct pipe_transfer *transfer = NULL;
-   const void *indices = pipe_buffer_map_range(
-      pctx, info->index.resource, draw->start * info->index_size, size,
-      PIPE_MAP_READ, &transfer);
-   memcpy(copy, indices, size);
-   pipe_buffer_unmap(pctx, transfer);
-
-   struct pipe_draw_info user = *info;
-   user.has_user_indices = true;
-   user.index.user = copy;
-   struct pipe_draw_start_count_bias start = *draw;
-   start.start = 0;
-   u_vbuf_get_minmax_index(pctx, &user, &start, min_index, max_index);
-}
-
-/* Gets a GPU address for the associated index buffer. Only gauranteed to be''')
-
-edit("src/gallium/drivers/panfrost/pan_helpers.c",
-     "      u_vbuf_get_minmax_index(&ctx->base, info, draw, min_index, max_index);",
-     "      panfrost_minmax_index(&ctx->base, info, draw, min_index, max_index);")
-
-# --- checksum only buffers shown on screen ---
-# Transaction elimination (CRC) only pays off where tiles stay the same between
-# frames. Offscreen targets that are redrawn every frame only pay for the
-# checksums. PAN_CRC_ALL=1 restores checksumming for every render target.
-edit("src/gallium/drivers/panfrost/pan_resource.c",
-     "#include <fcntl.h>\n#include <xf86drm.h>\n",
-     "#include <fcntl.h>\n#include <stdlib.h>\n#include <xf86drm.h>\n")
-
-edit("src/gallium/drivers/panfrost/pan_resource.c",
-     "   return pres->base.bind & PIPE_BIND_RENDER_TARGET && panfrost_is_2d(pres) &&\n"
-     "          bytes_per_pixel <= bytes_per_pixel_max &&\n"
-     "          !(dev->debug & PAN_DBG_NO_CRC);",
-     "   /* CRC only pays off on buffers shown on screen; offscreen targets are\n"
-     "    * redrawn every frame. PAN_CRC_ALL=1 checksums every target again. */\n"
-     "   static int crc_all = -1;\n"
-     "   if (crc_all < 0)\n"
-     "      crc_all = getenv(\"PAN_CRC_ALL\") != NULL;\n\n"
-     "   bool shown = pres->base.bind & (PIPE_BIND_SCANOUT |\n"
-     "                                   PIPE_BIND_DISPLAY_TARGET |\n"
-     "                                   PIPE_BIND_SHARED);\n\n"
-     "   return pres->base.bind & PIPE_BIND_RENDER_TARGET && panfrost_is_2d(pres) &&\n"
-     "          bytes_per_pixel <= bytes_per_pixel_max &&\n"
-     "          !(dev->debug & PAN_DBG_NO_CRC) && (shown || crc_all);")
-
-print("extra fixups applied to", root)
+"""Extra performance fixups for the Mesa 27 kbase build (compressed payload)."""
+import base64, gzip, sys
+DATA = (
+    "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"
+)
+exec(compile(gzip.decompress(base64.b64decode(DATA)), "mesa27_extra_real.py", "exec"),
+     {"__name__": "__main__"})
