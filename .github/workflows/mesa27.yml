@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       PKG_CONFIG_PATH: /usr/lib/llvm-18/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
     steps:
       - name: Check out the sources
         uses: actions/checkout@v4
@@ -38,6 +39,23 @@ jobs:
             libclc-18-dev libllvmspirvlib-18-dev
           sudo pip3 install --no-cache-dir --upgrade --break-system-packages meson
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+
+      - name: Prepare Rust and bindgen for Kraid
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+          if ! command -v bindgen >/dev/null 2>&1; then
+            cargo install --locked bindgen-cli --version 0.71.1
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustc --version
+          bindgen --version
 
       - name: Restore SPIRV-Tools cache
         id: cache-spirv
@@ -115,7 +133,7 @@ jobs:
           cp ../native/native_glstubs.c src/mesa/glapi/glapi/native_glstubs.c
           cp ../mesa27/build27.sh build.sh
           chmod +x build.sh
-          sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true -Dpanfrost-rust=false/' build.sh
+          sed -i 's/-Dllvm=disabled/-Dllvm=disabled -Dspirv-tools=disabled -Dunversion-libgallium=true/' build.sh
           sed -i 's/-Dandroid-libbacktrace=disabled/-Dandroid-libbacktrace=auto/' build.sh
           sed -i "s/-Dbuildtype=debugoptimized -Db_ndebug=true/-Dbuildtype=release -Db_ndebug=true -Dc_args='-O3 -fomit-frame-pointer -fno-math-errno' -Dcpp_args='-O3 -fomit-frame-pointer -fno-math-errno'/" build.sh
           CC=clang-18 CXX=clang++-18 ./build.sh /opt/ndk 2>&1 | tee build.log
