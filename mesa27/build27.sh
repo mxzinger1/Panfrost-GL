@@ -28,6 +28,14 @@ for fixup in ../mesa27_fixups.py ../mesa27/mesa27_fixups.py; do
    fi
 done
 
+# Fold whole MSAA resolves into the batch write-back (Bifrost v7).
+RESOLVE_PATCH="../mesa27/0013-panfrost-fold-whole-MSAA-resolves-into-the-batch-write-back.patch.b64"
+if [ -f "$RESOLVE_PATCH" ]; then
+   base64 -d "$RESOLVE_PATCH" | gzip -dc > /tmp/panfrost_0013.patch
+   git apply /tmp/panfrost_0013.patch
+   rm -f /tmp/panfrost_0013.patch
+fi
+
 NDK="${1:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
 if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
    echo "error: pass the Android NDK path or set ANDROID_NDK_HOME" >&2
