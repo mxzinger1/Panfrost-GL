@@ -32,14 +32,14 @@ if [ -f ../mesa27/mesa27_extra.py ]; then
    python3 ../mesa27/mesa27_extra.py .
 fi
 
-if [ -f ../mesa27/mesa27_g52.py ]; then
-   python3 ../mesa27/mesa27_g52.py .
-fi
-
 # Fold whole MSAA resolves into the batch write-back (Bifrost v7).
 RESOLVE_PATCH="../mesa27/0013-panfrost-fold-whole-MSAA-resolves-into-the-batch-write-back.patch.gz"
 if [ -f "$RESOLVE_PATCH" ]; then
    gzip -dc "$RESOLVE_PATCH" | git apply
+fi
+
+if [ -f ../mesa27/mesa27_g52.py ]; then
+   python3 ../mesa27/mesa27_g52.py .
 fi
 
 NDK="${1:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
